@@ -1,0 +1,33 @@
+{
+  "name": "BigHit",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "BigHit": {
+        "$className": "Folder",
+        "Shared": {
+          "$path": "src/BigHit/Shared"
+        },
+        "Client": {
+          "$path": "src/BigHit/Client"
+        }
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "BigHitServer": {
+        "$path": "src/BigHit/Server"
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "BigHitClient": {
+          "$path": "src/BigHit/ClientRun"
+        }
+      }
+    }
+  }
+}
