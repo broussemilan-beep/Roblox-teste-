@@ -61,8 +61,14 @@ def main():
         sc.cycles.samples = shot.get("samples", job.get("samples", 48))
         cam_cfg = preset["cameras"][shot["camera"]]
         cam = B.camera("Cam", cam_cfg["loc"], cam_cfg["target"], cam_cfg.get("lens", 35))
+        B.set_impact(False)
         if "combo_t" in shot:                       # animation : tout le combo au temps global T
             T = shot["combo_t"]
+            # IMPACT FRAMES : 2 images N/B inversées au gros coup, 1 image aux petits (si l'animation en a)
+            for (kt, kname) in [(k.t, k.marker) for k in anim.keys if k.marker]:
+                n_fr = 2 if kname == "BigSlash" else 1
+                if shot.get("impact_frames", True) and kt <= T < kt + n_fr / 24 - 1e-6:
+                    B.set_impact(True)
             for inst in instances.values():
                 inst.set_combo_time(T, shot.get("only"))
         else:                                       # plans fixes : gros slash seul, pose assortie

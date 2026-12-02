@@ -165,9 +165,10 @@ def apply_variant(P: dict, variant: dict | None) -> dict:
                  "rotation_deg": variant.get("rotation_deg", P["root"]["rotation_deg"])}
     sp = Q["sprites"]
     if layers and "L6_Embers" not in layers:
-        sp["embers"] = sp["sparks"] = 0
+        sp["embers"] = sp["sparks"] = sp["fragments"] = 0
     elif "embers" in variant:
         sp["embers"] = variant["embers"]; sp["sparks"] = max(1, variant["embers"] // 4)
+        sp["fragments"] = max(6, int(variant["embers"] * 0.9))
     if layers and "L5_Smoke" not in layers:
         sp["smoke"] = 0
     if "lights" in Q:

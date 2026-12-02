@@ -98,6 +98,15 @@ def default_emitters(main_params) -> dict:
                                 "Lifetime": [0.4, 0.55], "Speed": [1, 3], "SpreadAngle": [20, 20],
                                 "Size": [[0, 2.5], [1, 4.5]], "Rotation": [0, 360],
                                 "LightEmission": 0.3, "LightInfluence": 0, "Brightness": 1, "ZOffset": 1}},
+        # ÉCLATEMENT : fragments de flamme lâchés au passage de la queue (mort du slash)
+        "Fragments": {"texture": "TX_Ember", "along": [0.1, 0.25, 0.4, 0.55, 0.7, 0.85], "across": 0.4,
+                      "followTail": True, "count": 3, "bursts": [],
+                      "props": {"FlipbookLayout": E + "ParticleFlipbookLayout.Grid4x4",
+                                "FlipbookMode": E + "ParticleFlipbookMode.Random",
+                                "Lifetime": [0.3, 0.45], "Speed": [6, 12], "SpreadAngle": [55, 55], "Drag": 6,
+                                "Acceleration": [0, -12, 0], "Size": [[0, 2.0], [0.2, 1.8], [1, 0]],
+                                "Rotation": [0, 360], "RotSpeed": [-300, 300],
+                                "LightEmission": 0.2, "LightInfluence": 0, "Brightness": 1.2, "ZOffset": 1.5}},
         "Smoke": {"texture": "TX_Smoke", "along": [0.1, 0.5, 0.9], "across": 0.2,
                   "bursts": [{"at": 0.02, "count": 1}, {"at": 0.5, "count": 2}],
                   "props": {"FlipbookLayout": E + "ParticleFlipbookLayout.Grid4x4",
@@ -160,11 +169,12 @@ def build_config(preset: dict, arcs: list, meshes_info: dict, assets: dict, hrp_
         "assets": all_assets,
         "variants": build_variants(preset, hrp_height),
         "boil": {"fps": 12, "variants": 3},
+        "twosFps": TL.TWOS_FPS,
         "headFlare": {"light": 4, "perFrame": 2,
                       "props": {"Lifetime": [0.12, 0.28], "Speed": [3, 9], "SpreadAngle": [180, 180],
                                 "Size": [[0, 1.6], [1, 0]], "Transparency": [[0, 0], [1, 1]], "Drag": 4,
                                 "LightEmission": 1, "LightInfluence": 0, "Brightness": 3, "ZOffset": 3}},
-        "combo": {"animation": R6.slash_combo().name,
+        "combo": {"animation": R6.slash_combo().name, "lead": R6.COMBO_VFX[0][2],
                   "steps": [{"marker": m, "variant": v} for m, v, _ in R6.COMBO_VFX]},
         "r6": r6_rig_data(),
     }
@@ -177,7 +187,8 @@ def build_variants(preset: dict, hrp_height: float = 3.0) -> dict:
         loc = list(v.get("location", preset["root"]["location"])); loc[2] -= hrp_height
         e = {"root": to_roblox_cf(loc, v.get("rotation_deg", preset["root"]["rotation_deg"])),
              "scale": v.get("scale", 1.0), "speed": v.get("speed", 1.0), "mirror": bool(v.get("mirror", False)),
-             "shake": round(v.get("scale", 1.0) ** 2, 3), "emitScale": round(min(1.0, v.get("scale", 1.0)), 3)}
+             "shake": round(v.get("scale", 1.0) ** 2, 3), "emitScale": round(min(1.0, v.get("scale", 1.0)), 3),
+             "impactFrames": 2 if name == "Big" else 1}
         if v.get("layers"):
             e["layers"] = list(v["layers"])
         if v.get("angle_map"):

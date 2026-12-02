@@ -48,6 +48,11 @@ function SlashTimeline.phaseAt(phases: { { name: string, start: number, stop: nu
 	return phases[#phases].name
 end
 
+-- Dépassement anime : le slash ENFLE juste après le tracé puis se tasse (miroir de timeline.swell)
+function SlashTimeline.swell(t: number): number
+	return 1 + 0.28 * math.exp(-((t - 0.26) / 0.07) ^ 2) - 0.06 * math.exp(-((t - 0.40) / 0.06) ^ 2)
+end
+
 -- Émission : suit l'AVANCÉE RÉELLE du tracé (à recalculer quand le tracé est piloté par le sabre)
 function SlashTimeline.glowOf(L: LayerDef, t: number, reveal: number, erode: number, timing: Timing?): number
 	local tm = timing or DEFAULT_TIMING

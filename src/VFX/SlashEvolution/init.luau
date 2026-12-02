@@ -205,7 +205,9 @@ local function buildEmitters(anchor: BasePart, ps, variant)
 	for name, def in Config.emitters do
 		local arcCF = ps.arcCF
 		local list = {}
-		if (name == "Embers" or name == "Sparks" or name == "FireBurst") and not variantAllows(variant, "L6_Embers") then
+		if (name == "Embers" or name == "Sparks" or name == "FireBurst" or name == "Fragments")
+			and not variantAllows(variant, "L6_Embers")
+		then
 			continue
 		end
 		if name == "Smoke" and not variantAllows(variant, "L5_Smoke") then
@@ -400,9 +402,61 @@ local function impact(opts, k: number)
 	end)
 end
 
+-- IMPACT FRAME (anime / TSB) : 1-2 images en noir et blanc — monde blanc, perso et slashs en noir
+local function impactFrame(opts, nFrames: number, arcs)
+	if not RunService:IsClient() or opts.impactFrame == false or nFrames <= 0 then
+		return
+	end
+	local cc = Instance.new("ColorCorrectionEffect")
+	cc.Brightness, cc.Contrast, cc.Saturation = 1, 1, -1
+	cc.Parent = game:GetService("Lighting")
+	local hl
+	if opts.character then
+		hl = Instance.new("Highlight")
+		hl.FillColor, hl.FillTransparency, hl.OutlineTransparency = Color3.new(0, 0, 0), 0, 1
+		hl.Adornee = opts.character
+		hl.Parent = opts.character
+	end
+	local saved = {}
+	for _, arc in arcs do
+		for _, it in arc.items do
+			saved[it.beam] = { it.beam.Color, it.beam.LightEmission }
+			it.beam.Color = ColorSequence.new(Color3.new(0, 0, 0))
+			it.beam.LightEmission = 0
+		end
+	end
+	task.delay(nFrames / 24, function()
+		cc:Destroy()
+		if hl then
+			hl:Destroy()
+		end
+		for b, v in saved do
+			if b.Parent then
+				b.Color, b.LightEmission = v[1], v[2]
+			end
+		end
+	end)
+end
+
+-- ÉCLATEMENT : les émetteurs « followTail » lâchent leurs fragments quand la queue (mort) passe à leur hauteur
+local function followTailEmit(emitters, tail: number)
+	for _, em in emitters do
+		if em.def.followTail then
+			for i, e in em.emitters do
+				local s = em.def.along[i]
+				if not em.fired[-i] and tail >= s then
+					em.fired[-i] = true
+					e:Emit(math.max(1, math.round(em.def.count * em.k)))
+				end
+			end
+		end
+	end
+end
+
 -- ----------------------------------------------------------------- API ----
 -- target : BasePart (ex. HumanoidRootPart) ou CFrame.
--- opts : { variant = "Big" | "ChildA" | "ChildB", speed, parent, pack, onPhase, shake = false }
+-- opts : { variant = "Big" | "ChildA" | "ChildB", speed, parent, pack, onPhase, shake = false,
+--         character (pour l'impact frame), impactFrame = false }
 function Slash.Play(target, opts)
 	opts = opts or {}
 	local origin: CFrame = if typeof(target) == "CFrame" then target else target.CFrame
@@ -434,9 +488,17 @@ function Slash.Play(target, opts)
 	local lastPhase = nil
 	local impacted = false
 	local conn
+	local drawEnd = if variant.revealCurve then variant.revealCurve[#variant.revealCurve][1] else 0.14
+	local lastStep = -1
+	local impactDone = false
 	local function step()
-		local tReal = (os.clock() - t0) * (opts.speed or 1)
-		local t = (os.clock() - t0) * speed
+		local tRaw = (os.clock() - t0) * (opts.speed or 1)
+		-- ANIME : le tracé (action rapide) « en uns », puis tenue et mort « sur les deux » (12 i/s)
+		local tReal = tRaw
+		if tRaw > drawEnd then
+			tReal = drawEnd + math.floor((tRaw - drawEnd) * Config.twosFps + 1e-6) / Config.twosFps
+		end
+		local t = tReal * (variant.speed or 1)
 		local phase = SlashTimeline.phaseAt(Config.phases, t)
 		if phase ~= lastPhase then
 			lastPhase = phase
@@ -444,29 +506,40 @@ function Slash.Play(target, opts)
 				task.spawn(opts.onPhase, phase, t)
 			end
 		end
-		for _, arc in arcs do
-			updateBoil(arc, tReal)
-			local st = SlashTimeline.layerState(Config.layers[arc.layer], t, Config)
-			local cr = curveReveal(variant.revealCurve, arc.layer, tReal)
-			if cr then
-				st.reveal = cr -- la tête du slash suit la lame
-				st.glow = SlashTimeline.glowOf(Config.layers[arc.layer], t, cr, st.erode, Config) -- sinon feu éteint
+		if tReal ~= lastStep then -- nouveau « dessin » : on met à jour la VFX
+			lastStep = tReal
+			local swell = SlashTimeline.swell(t)
+			for _, arc in arcs do
+				updateBoil(arc, tReal)
+				local st = SlashTimeline.layerState(Config.layers[arc.layer], t, Config)
+				local cr = curveReveal(variant.revealCurve, arc.layer, tReal)
+				if cr then
+					st.reveal = cr -- la tête du slash suit la lame
+					st.glow = SlashTimeline.glowOf(Config.layers[arc.layer], t, cr, st.erode, Config) -- sinon feu éteint
+				end
+				st.scale *= swell -- dépassement (squash & stretch)
+				updateBeams(arc, st)
+				if arc.layer == "L1_Main" and arc == arcs[1] then
+					updateHead(head, st.reveal)
+				end
 			end
-			updateBeams(arc, st)
-			if arc.layer == "L1_Main" and arc == arcs[1] then
-				updateHead(head, st.reveal)
+			local stMain = SlashTimeline.layerState(Config.layers.L1_Main, t, Config)
+			updateLights(lights, stMain)
+			followTailEmit(emitters, stMain.tail)
+			for _, m in meshes do
+				updateMesh(m, SlashTimeline.layerState(Config.layers[m.layer], t, Config), t)
 			end
-		end
-		updateLights(lights, SlashTimeline.layerState(Config.layers.L1_Main, t, Config))
-		for _, m in meshes do
-			updateMesh(m, SlashTimeline.layerState(Config.layers[m.layer], t, Config), t)
 		end
 		fireEmitters(emitters, t)
+		if not impactDone and tRaw >= (Config.combo.lead or 0.1) then
+			impactDone = true
+			impactFrame(opts, variant.impactFrames or 0, arcs)
+		end
 		if not impacted and t >= Config.flash.at - Config.flash.width then
 			impacted = true
 			impact(opts, variant.shake or 1)
 		end
-		if t >= Config.duration then
+		if tRaw * (variant.speed or 1) >= Config.duration then
 			conn:Disconnect()
 			for _, arc in arcs do
 				for _, it in arc.items do
@@ -522,7 +595,8 @@ function Slash.PlayCombo(character: Model, opts)
 	local conns = {}
 	for _, step in Config.combo.steps do
 		table.insert(conns, track:GetMarkerReachedSignal(step.marker):Connect(function()
-			Slash.Play(hrp, { variant = step.variant, speed = opts.speed, shake = opts.shake, parent = opts.parent })
+			Slash.Play(hrp, { variant = step.variant, speed = opts.speed, shake = opts.shake, parent = opts.parent,
+				character = character, impactFrame = opts.impactFrame })
 		end))
 	end
 	table.insert(conns, track.Stopped:Connect(function()

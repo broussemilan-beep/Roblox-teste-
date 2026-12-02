@@ -451,7 +451,8 @@
    0.5,
    1.7
   ],
-  "ember_grid": 4
+  "ember_grid": 4,
+  "fragments": 22
  },
  "stage": {
   "tile_size": 2.0,

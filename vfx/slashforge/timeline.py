@@ -83,6 +83,14 @@ def glow_of(layer: str, t: float, reveal: float, erode: float) -> float:
     return LAYERS[layer]["glow"] * (min(1.0, reveal * 1.5) + flash) * (1 - erode * 0.7)
 
 
+def swell(t: float) -> float:
+    """Dépassement anime : le slash ENFLE juste après le tracé (≈ +28 %) puis se tasse (squash & stretch)."""
+    return 1.0 + 0.28 * math.exp(-((t - 0.26) / 0.07) ** 2) - 0.06 * math.exp(-((t - 0.40) / 0.06) ** 2)
+
+
+TWOS_FPS = 12      # après le tracé (action rapide « en uns »), la VFX avance « sur les deux » (12 i/s)
+
+
 def snapshot(t: float) -> dict:
     return {"t": t, "phase": phase_at(t), "layers": {k: layer_state(k, t) for k in LAYERS}}
 

@@ -65,7 +65,7 @@ class Canvas:
 
 # Bouillonnement « sur les deux » (anime) : BOIL["k"] > 0 -> chaque langue est légèrement déplacée/déformée,
 # de façon déterministe, en gardant la même silhouette d'ensemble (variantes 1, 2… d'un même dessin).
-BOIL = {"k": 0, "amp": 1.0}
+BOIL = {"k": 0, "amp": 2.4}    # bouillonnement anime : bien visible (redessin), silhouette conservée
 
 
 def tongue(rng, base_xy, length, width, direction=(-1.0, 0.0), flare=(0.0, 1.0), curl=0.35, hook=0.25, n=None):

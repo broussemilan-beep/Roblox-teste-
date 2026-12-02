@@ -248,5 +248,17 @@ with tempfile.TemporaryDirectory() as d:
     check("bouillonnement : même silhouette (IoU > 0,7) mais dessin différent", 0.7 < inter < 0.995, round(float(inter), 3))
 check("glow suit l'avancée réelle (pas de feu éteint)", TL.glow_of("L1_Main", 0.0, 1.0, 0.0) > 0.9 and TL.glow_of("L1_Main", 0.0, 0.0, 0.0) < 0.1)
 
+# --- rendu ANIME : uns/deux, dépassement, impact frame, éclatement ---
+cfg4 = RX.build_config(PRESET, arcs, {}, {})
+check("anime : sur les deux à 12 i/s", cfg4["twosFps"] == 12)
+check("anime : impact frames (2 au gros, 1 aux petits)", cfg4["variants"]["Big"]["impactFrames"] == 2
+      and cfg4["variants"]["ChildA"]["impactFrames"] == 1)
+check("anime : éclatement au passage de la queue", cfg4["emitters"]["Fragments"]["followTail"] is True)
+check("anime : dépassement (le slash enfle puis se tasse)", TL.swell(0.26) > 1.2 and abs(TL.swell(0.9) - 1) < 0.01)
+src_tl = open(os.path.join(REPO, "src", "VFX", "SlashEvolution", "SlashTimeline.luau"), encoding="utf-8").read()
+check("anime : swell identique Python / Luau", "0.28 * math.exp(-((t - 0.26) / 0.07) ^ 2)" in src_tl)
+src_init = open(os.path.join(REPO, "src", "VFX", "SlashEvolution", "init.luau"), encoding="utf-8").read()
+check("anime : contrôleur en uns puis sur les deux", "Config.twosFps" in src_init and "impactFrame(opts" in src_init)
+
 print(f"{ok} réussis, {ko} échecs")
 sys.exit(1 if ko else 0)

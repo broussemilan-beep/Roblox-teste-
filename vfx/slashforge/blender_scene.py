@@ -387,6 +387,10 @@ def pose_r6(parts, transforms: dict, hrp_r=None):
 # Mêmes valeurs que Beam.TextureSpeed côté Roblox (roblox.LAYER_SPEED).
 FLOW_SPEED = {"L1_Main": 0.6, "L2_Fire": 1.1, "L3_Fiber": 1.6, "L4_Dark": 0.4}
 BOIL_FPS = 12
+ON_TWOS = True
+
+
+swell = TL.swell
 
 
 class SlashVFX:
@@ -445,7 +449,46 @@ class SlashVFX:
         self._sprites()
         self.fire_lights()
         self._head_flare()
+        self._fragments()
         return self
+
+    def _fragments(self):
+        """ÉCLATEMENT : à la mort, la matière se brise en morceaux de flamme projetés (au lieu de s'effacer)."""
+        self.frags = []
+        n = self.p["sprites"].get("fragments", 18)
+        if self.main_obj is None or n <= 0 or not self.tex.get("TX_Ember"):
+            return
+        eg = self.p["sprites"].get("ember_grid", 4)
+        mats = [vfx_material(f"M_Frag{i}_{self.name}", self.tex["TX_Ember"], "INK", 1.3, flip_cell=(eg, i))
+                for i in range(eg * eg)]
+        rnd = random.Random(hash(self.name) % 1000)
+        for i in range(n):
+            s = rnd.uniform(0.05, 0.95)
+            p, tan = G.point_on_arc(self.main_params, s, rnd.uniform(0.1, 0.7))
+            base = self.main_obj.matrix_local @ Vector(p)
+            radial = Vector((p[0], p[1], 0)).normalized()
+            vel = radial * rnd.uniform(5, 11) + Vector(tan) * rnd.uniform(2, 6) + Vector((0, 0, rnd.uniform(1, 4)))
+            vel = self.main_obj.matrix_local.to_3x3() @ vel
+            o = self._billboard(f"Frag{i:02d}_{self.name}", "L6_Embers", tuple(base), 1.0, rnd.choice(mats),
+                                rnd.uniform(0, 6.28))
+            self.layers["L6_Embers"].pop()
+            o["spin"] = rnd.uniform(0, 6.28)
+            self.frags.append((o, base, vel, rnd.uniform(1.2, 2.6), s, rnd.uniform(-9, 9)))
+
+    def _update_fragments(self, t_local: float, tail: float):
+        """Chaque fragment se détache quand la queue (mort) atteint sa position, puis vole et rétrécit."""
+        for o, base, vel, size, s, spin in getattr(self, "frags", []):
+            born = TL.LAYERS["L1_Main"]["tail"][0] + s * (TL.LAYERS["L1_Main"]["tail"][1] - TL.LAYERS["L1_Main"]["tail"][0])
+            age = t_local - born
+            if age < 0 or age > 0.38:
+                o.hide_render = True
+                continue
+            o.hide_render = False
+            drag = (1 - math.exp(-age * 6)) / 6
+            o.location = base + vel * drag + Vector((0, 0, -3.0 * age * age))
+            k = size * (1 - age / 0.38) ** 0.7 * (1.0 + 0.4 * math.exp(-age * 30))
+            o.scale = (k, k, k)
+            o["spin"] = o["spin"] + spin * 0.02
 
     def _head_flare(self):
         """Éclat lumineux qui suit la TÊTE du slash pendant le tracé (la lame « crache » de la lumière)."""
@@ -541,6 +584,7 @@ class SlashVFX:
         bpy.context.view_layer.update()
         cam_loc = cam.matrix_world.translation
         extra = [(self.head, None, None)] if getattr(self, "head", None) is not None else []
+        extra += [(f[0], None, None) for f in getattr(self, "frags", [])]
         for layer in ("L5_Smoke", "L6_Embers", "_head"):
             for o, _, _ in (extra if layer == "_head" else self.layers[layer]):
                 spin = o.get("spin")
@@ -554,8 +598,17 @@ class SlashVFX:
                 o.rotation_euler = (parent_inv @ mw).to_euler()
 
     def set_combo_time(self, T: float, only=None):
-        """Temps GLOBAL du combo -> temps local de cette VFX (départ + vitesse propres)."""
-        self.set_time((T - self.start) * self.speed, only, reveal_real=T - self.start)
+        """Temps GLOBAL du combo -> temps local de cette VFX (départ + vitesse propres).
+
+        ANIME « SUR LES DEUX » : après le tracé, la VFX n'avance pas en continu, elle saute de dessin en
+        dessin à 12 i/s (le tracé, action rapide, reste « en uns »). Le perso reste fluide (anim Roblox).
+        """
+        dt = T - self.start
+        # règle des animateurs : action rapide (le tracé) en « uns », tenue et mort en « deux »
+        draw_end = self.variant.get("reveal_curve", [[0.14, 1]])[-1][0]
+        if ON_TWOS and dt > draw_end:
+            dt = draw_end + math.floor((dt - draw_end) * BOIL_FPS + 1e-6) / BOIL_FPS
+        self.set_time(dt * self.speed, only, reveal_real=dt)
 
     def _alive(self, t_real: float):
         """VIE de la matière : bouillonnement (variante de texture à 12 i/s) + écoulement vers la queue."""
@@ -593,6 +646,10 @@ class SlashVFX:
                     st["glow"] = TL.glow_of(layer, t, cr, st["erode"])   # sinon : feu « éteint » = masse noire
             if layer == "L1_Main":
                 self._update_head(st["reveal"], t)
+                self._update_fragments(t, st.get("tail", 0.0))
+                if only is not None and "L1_Main" not in only:
+                    for f in getattr(self, "frags", []):
+                        f[0].hide_render = True
                 if only is not None and "L1_Main" not in only and self.head is not None:
                     self.head.hide_render = True
             vis = only is None or layer in only
@@ -621,7 +678,7 @@ class SlashVFX:
                     o.scale = base * k
                     o.hide_render = o.hide_render or st["reveal"] <= 0.01
                 else:
-                    o.scale = base * st["scale"]
+                    o.scale = base * st["scale"] * swell(t)
                     o.hide_render = o.hide_render or st["reveal"] <= 0.001
 
 
@@ -726,7 +783,30 @@ def _compositor_glow(cfg):
         prev = mx.outputs["Image"]
     except Exception as e:  # le grade est un bonus : jamais bloquant
         print("[slashforge] grade ignoré :", e)
+    try:  # IMPACT FRAME : image en noir et blanc inversé (1-2 images au moment du coup)
+        bw = nt.nodes.new("CompositorNodeRGBToBW")
+        nt.links.new(prev, bw.inputs[0])
+        ramp = nt.nodes.new("CompositorNodeValToRGB")
+        ramp.color_ramp.interpolation = "CONSTANT"
+        ramp.color_ramp.elements[0].color = (1, 1, 1, 1); ramp.color_ramp.elements[1].position = 0.10
+        ramp.color_ramp.elements[1].color = (0, 0, 0, 1)
+        nt.links.new(bw.outputs[0], ramp.inputs[0])
+        val = nt.nodes.new("CompositorNodeValue"); val.name = val.label = "ImpactMix"
+        val.outputs[0].default_value = 0.0
+        mixi = nt.nodes.new("CompositorNodeMixRGB"); mixi.name = "ImpactMixNode"
+        nt.links.new(val.outputs[0], mixi.inputs[0]); nt.links.new(prev, mixi.inputs[1])
+        nt.links.new(ramp.outputs[0], mixi.inputs[2])
+        prev = mixi.outputs["Image"]
+    except Exception as e:
+        print("[slashforge] impact frame ignoré :", e)
     nt.links.new(prev, comp.inputs["Image"])
+
+
+def set_impact(on: bool):
+    nt = bpy.context.scene.node_tree
+    n = nt.nodes.get("ImpactMix") if nt else None
+    if n:
+        n.outputs[0].default_value = 1.0 if on else 0.0
 
 
 def camera(name, loc, target, lens=35.0):
