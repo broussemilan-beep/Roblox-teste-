@@ -29,7 +29,8 @@ def main():
     vfx = B.SlashVFX(preset, job["textures"]).build()
     w, h = job.get("res", [1280, 720])
     B.setup_render(preset["render"], w, h, job.get("samples", 48))
-    manifest = {"shots": {}, "meshes": {}}
+    mp = os.path.join(out, "manifest.json")      # rendu partiel (--only) : on complète l'existant
+    manifest = json.load(open(mp)) if os.path.exists(mp) else {"shots": {}, "meshes": {}}
     floor = bpy.data.objects["Floor"]
     dummy = B.build_dummy()
     previews = B.mesh_preview_objects(vfx)
@@ -60,6 +61,8 @@ def main():
             for items in vfx.layers.values():
                 for o, _, _ in items:
                     o.hide_render = True
+            for o, _, _ in getattr(vfx, "lights", []):
+                o.hide_render = True
         sc.use_nodes = not shot.get("no_glare", False)          # silhouettes : pas de bloom
         sc.render.film_transparent = shot.get("transparent", False)
         path = B.render_to(os.path.join(out, shot["name"] + ".png"))

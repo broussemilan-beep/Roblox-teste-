@@ -78,6 +78,7 @@ def main():
     ap.add_argument("--only", nargs="*", help="noms de rendus à faire (ex. hero view_top)")
     ap.add_argument("--assets", help="JSON {TX_Slash_Strip: 'rbxassetid://123', ...}")
     ap.add_argument("--skip-render", action="store_true", help="réutilise les rendus existants")
+    ap.add_argument("--recompose", action="store_true", help="avec --only : refait aussi le pack et la planche")
     ap.add_argument("--no-anim", action="store_true", help="ne pas rendre l'aperçu animé (GIF)")
     ap.add_argument("--fps", type=int, default=24)
     a = ap.parse_args()
@@ -115,7 +116,7 @@ def main():
                 print("      " + line[13:])
         if r.returncode != 0 or "Traceback" in r.stderr + r.stdout:
             print(r.stdout[-3000:], r.stderr[-3000:]); sys.exit("Échec Blender")
-        if a.only:
+        if a.only and not a.recompose:
             print(f"OK ({time.time() - t0:.0f}s)"); return
     manifest = json.load(open(manifest_path))
 

@@ -173,6 +173,37 @@ local function buildEmitters(anchor: BasePart, rootSpec)
 	return out
 end
 
+-- Lumières de feu : le feu « éclaire » le sol et le perso (indispensable sans additif)
+local function buildLights(anchor: BasePart, rootSpec)
+	local L = Config.lights
+	local out = {}
+	if not L or L.count == 0 then
+		return out
+	end
+	local arcCF = cframeFrom(rootSpec.cf)
+	for i = 1, L.count do
+		local s = (i - 0.5) / L.count
+		local a = Instance.new("Attachment")
+		a.CFrame = arcCF * CFrame.new(v3(ArcMath.pointAt(rootSpec.params, s, L.across)))
+		a.Parent = anchor
+		local pl = Instance.new("PointLight")
+		pl.Color = Color3.new(L.color[1], L.color[2], L.color[3])
+		pl.Range = L.range
+		pl.Brightness = 0
+		pl.Shadows = false
+		pl.Parent = a
+		table.insert(out, { light = pl, s = s })
+	end
+	return out
+end
+
+local function updateLights(lights, st)
+	for _, l in lights do
+		local head = math.clamp((st.reveal - l.s) * 6, 0, 1)
+		l.light.Brightness = Config.lights.brightness * head * st.glow
+	end
+end
+
 -- -------------------------------------------------------------- update ----
 local function updateBeams(arc, st)
 	local erode = st.erode
@@ -262,6 +293,7 @@ function Slash.Play(target, opts)
 		end
 	end
 	local emitters = buildEmitters(anchor, Config.beams[1])
+	local lights = buildLights(anchor, Config.beams[1])
 	local speed = opts.speed or 1
 	local t0 = os.clock()
 	local lastPhase = nil
@@ -279,6 +311,7 @@ function Slash.Play(target, opts)
 		for _, arc in arcs do
 			updateBeams(arc, SlashTimeline.layerState(Config.layers[arc.layer], t, Config))
 		end
+		updateLights(lights, SlashTimeline.layerState(Config.layers.L1_Main, t, Config))
 		for _, m in meshes do
 			updateMesh(m, SlashTimeline.layerState(Config.layers[m.layer], t, Config), t)
 		end
@@ -410,7 +443,7 @@ return {
 			mode = "INK",
 			params = {
 				radius = 5.6,
-				width = 6.88,
+				width = 6.4,
 				angle_start = 125,
 				angle_end = 350,
 				spiral = 0.36,
@@ -421,7 +454,7 @@ return {
 				u_tiles = 2,
 			},
 			cf = {
-				pos = { 0, 0, 0 },
+				pos = { 0, 0.25, 0 },
 				rot = { 1, 0, 0, 0, 1, 0, 0, 0, 1 },
 			},
 			segments = 4,
@@ -431,25 +464,52 @@ return {
 			brightness = 1,
 		},
 		{
+			name = "Mass",
+			layer = "L2_Fire",
+			texture = "TX_Mass_Strip",
+			mode = "INK",
+			params = {
+				radius = 5.2,
+				width = 8,
+				angle_start = 125,
+				angle_end = 350,
+				spiral = 0.36,
+				lift = 0.8,
+				cup = 0.25,
+				tail = 0.12,
+				head_power = 1.05,
+				u_tiles = 2,
+			},
+			cf = {
+				pos = { 0, -0.9, 0 },
+				rot = { 1, 0, 0, 0, 1, 0, 0, 0, 1 },
+			},
+			segments = 4,
+			zOffset = 1,
+			textureSpeed = 1.1,
+			lightEmission = 0.2,
+			brightness = 1,
+		},
+		{
 			name = "Flow_00",
 			layer = "L2_Fire",
 			texture = "TX_Flow_Strip",
 			mode = "INK",
 			params = {
-				radius = 5.40908,
-				width = 3.379613,
-				angle_start = 124.798207,
-				angle_end = 326.235202,
+				radius = 5.428336,
+				width = 4.870767,
+				angle_start = 124.399103,
+				angle_end = 331.137201,
 				spiral = 0.3,
-				lift = 1.93858,
+				lift = 1.71286,
 				cup = 0.3,
 				tail = 0.12,
 				head_power = 1.1,
-				u_tiles = 1.83,
+				u_tiles = 1.88,
 			},
 			cf = {
-				pos = { 0, -0.40826, 0 },
-				rot = { 0.997503, 0.070254, 0.007188, -0.070621, 0.992323, 0.101531, 0, -0.101785, 0.994806 },
+				pos = { 0, -0.66068, 0 },
+				rot = { 0.999376, 0.035286, 0.0018, -0.035332, 0.998077, 0.050927, 0, -0.050959, 0.998701 },
 			},
 			segments = 4,
 			zOffset = 1,
@@ -463,22 +523,22 @@ return {
 			texture = "TX_Flow_Strip",
 			mode = "INK",
 			params = {
-				radius = 5.481804,
-				width = 2.821796,
-				angle_start = 149.825793,
-				angle_end = 318.21581,
+				radius = 5.466837,
+				width = 4.37493,
+				angle_start = 136.912897,
+				angle_end = 326.459223,
 				spiral = 0.3,
-				lift = 2.254692,
+				lift = 1.818231,
 				cup = 0.3,
 				tail = 0.12,
 				head_power = 1.1,
-				u_tiles = 1.53,
+				u_tiles = 1.72,
 			},
 			cf = {
-				pos = { 0, 0.16689, 0 },
-				rot = { 0.997324, -0.073078, 0.002129, 0.073109, 0.996901, -0.029044, 0, 0.029122, 0.999576 },
+				pos = { 0, -0.41419, 0 },
+				rot = { 0.999331, -0.036575, 0.000533, 0.036579, 0.999225, -0.014553, 0, 0.014563, 0.999894 },
 			},
-			segments = 3,
+			segments = 4,
 			zOffset = 1,
 			textureSpeed = 1.1,
 			lightEmission = 0.2,
@@ -490,49 +550,22 @@ return {
 			texture = "TX_Flow_Strip",
 			mode = "INK",
 			params = {
-				radius = 6.758526,
-				width = 3.962482,
-				angle_start = 130.927248,
-				angle_end = 334.475111,
+				radius = 6.142749,
+				width = 5.388872,
+				angle_start = 127.463624,
+				angle_end = 335.943815,
 				spiral = 0.3,
-				lift = 2.007117,
+				lift = 1.735706,
 				cup = 0.3,
 				tail = 0.12,
 				head_power = 1.1,
-				u_tiles = 1.85,
+				u_tiles = 1.9,
 			},
 			cf = {
-				pos = { 0, -0.41036, 0 },
-				rot = { 0.999818, 0.019051, -0.001031, -0.019079, 0.998356, -0.054047, 0, 0.054057, 0.998538 },
+				pos = { 0, -0.66158, 0 },
+				rot = { 0.999954, 0.009536, -0.000258, -0.00954, 0.999589, -0.027037, 0, 0.027039, 0.999634 },
 			},
 			segments = 4,
-			zOffset = 1,
-			textureSpeed = 1.1,
-			lightEmission = 0.2,
-			brightness = 1,
-		},
-		{
-			name = "Flow_03",
-			layer = "L2_Fire",
-			texture = "TX_Flow_Strip",
-			mode = "INK",
-			params = {
-				radius = 5.62431,
-				width = 2.455821,
-				angle_start = 144.621089,
-				angle_end = 318.364945,
-				spiral = 0.3,
-				lift = 2.078236,
-				cup = 0.3,
-				tail = 0.12,
-				head_power = 1.1,
-				u_tiles = 1.58,
-			},
-			cf = {
-				pos = { 0, 0.73034, 0 },
-				rot = { 0.996113, 0.087992, -0.003949, -0.08808, 0.995112, -0.044658, 0, 0.044832, 0.998995 },
-			},
-			segments = 3,
 			zOffset = 1,
 			textureSpeed = 1.1,
 			lightEmission = 0.2,
@@ -755,56 +788,83 @@ return {
 			brightness = 1,
 		},
 		{
-			name = "DarkStrand_03",
-			layer = "L4_Dark",
-			texture = "TX_Dark_Strip",
+			name = "Smoke_Left",
+			layer = "L5_Smoke",
+			texture = "TX_Smoke_Strip",
 			mode = "ALPHA",
 			params = {
-				radius = 7.856601,
-				width = 1.494014,
-				angle_start = 139.298351,
-				angle_end = 321.771927,
-				spiral = 0.3,
-				lift = 1.838773,
-				cup = 0.2,
-				tail = 0.15,
-				head_power = 1.2,
-				u_tiles = 1.66,
+				radius = 5.6,
+				width = 2.6,
+				angle_start = 100,
+				angle_end = 260,
+				spiral = 0.1,
+				lift = 0,
+				cup = 0,
+				tail = 0.25,
+				head_power = 0.8,
+				u_tiles = 1,
 			},
 			cf = {
-				pos = { 0, 0.88552, 0 },
-				rot = { 0.997056, 0.076476, 0.005591, -0.07668, 0.994402, 0.072699, 0, -0.072914, 0.997338 },
+				pos = { 0, 0.5, 0 },
+				rot = { 1, 0, 0, 0, 0.34202, -0.939693, 0, 0.939693, 0.34202 },
 			},
-			segments = 4,
-			zOffset = 3,
-			textureSpeed = 0.4,
+			segments = 3,
+			zOffset = 0,
+			textureSpeed = 0.5,
 			lightEmission = 0,
 			brightness = 1,
 		},
 		{
-			name = "DarkStrand_04",
-			layer = "L4_Dark",
-			texture = "TX_Dark_Strip",
+			name = "Smoke_Right",
+			layer = "L5_Smoke",
+			texture = "TX_Smoke_Strip",
 			mode = "ALPHA",
 			params = {
-				radius = 6.317115,
-				width = 2.594857,
-				angle_start = 121.372321,
-				angle_end = 316.854298,
-				spiral = 0.3,
-				lift = 2.013378,
-				cup = 0.2,
-				tail = 0.15,
-				head_power = 1.2,
-				u_tiles = 1.78,
+				radius = 6.2,
+				width = 2.4,
+				angle_start = -80,
+				angle_end = 80,
+				spiral = 0.1,
+				lift = 0,
+				cup = 0,
+				tail = 0.25,
+				head_power = 0.8,
+				u_tiles = 1,
 			},
 			cf = {
-				pos = { 0, 1.25199, 0 },
-				rot = { 0.999751, -0.022226, -0.001875, 0.022305, 0.996213, 0.084034, 0, -0.084054, 0.996461 },
+				pos = { 0, 0, 0 },
+				rot = { 0.965926, 0.12941, 0.224144, -0.258819, 0.482963, 0.836516, 0, -0.866025, 0.5 },
 			},
-			segments = 4,
-			zOffset = 3,
-			textureSpeed = 0.4,
+			segments = 3,
+			zOffset = 0,
+			textureSpeed = 0.5,
+			lightEmission = 0,
+			brightness = 1,
+		},
+		{
+			name = "Smoke_Back",
+			layer = "L5_Smoke",
+			texture = "TX_Smoke_Strip",
+			mode = "ALPHA",
+			params = {
+				radius = 9.5,
+				width = 3,
+				angle_start = 40,
+				angle_end = 170,
+				spiral = 0.1,
+				lift = 0,
+				cup = 0,
+				tail = 0.25,
+				head_power = 0.8,
+				u_tiles = 1,
+			},
+			cf = {
+				pos = { 0, -0.8, 0 },
+				rot = { 0.86273, 0.012492, 0.505511, 0.087156, 0.98106, -0.172987, -0.498097, 0.1933, 0.845301 },
+			},
+			segments = 3,
+			zOffset = 0,
+			textureSpeed = 0.5,
 			lightEmission = 0,
 			brightness = 1,
 		},
@@ -814,7 +874,7 @@ return {
 			name = "Mesh_Main",
 			layer = "L1_Main",
 			texture = "TX_Slash_Strip",
-			center = { -1.8748, -0.0957, 1.5567 },
+			center = { -1.6902, 0.1922, 1.5691 },
 			tris = 1680,
 			cf = {
 				pos = { 0, 0, 0 },
@@ -827,8 +887,8 @@ return {
 			name = "Mesh_Flow",
 			layer = "L2_Fire",
 			texture = "TX_Flow_Strip",
-			center = { -0.9928, 0.8043, 2.0308 },
-			tris = 3072,
+			center = { -2.0875, -0.5014, 1.3098 },
+			tris = 3984,
 			cf = {
 				pos = { 0, 0, 0 },
 				rot = { 1, 0, 0, 0, 1, 0, 0, 0, 1 },
@@ -840,8 +900,8 @@ return {
 			name = "Mesh_Dark",
 			layer = "L4_Dark",
 			texture = "TX_Dark_Strip",
-			center = { -1.3711, 1.552, 0.9792 },
-			tris = 3760,
+			center = { -2.3756, 1.0991, 0.9308 },
+			tris = 2896,
 			cf = {
 				pos = { 0, 0, 0 },
 				rot = { 1, 0, 0, 0, 1, 0, 0, 0, 1 },
@@ -870,7 +930,7 @@ return {
 				},
 			},
 			props = {
-				FlipbookLayout = "Enum.ParticleFlipbookLayout.Grid2x2",
+				FlipbookLayout = "Enum.ParticleFlipbookLayout.Grid4x4",
 				FlipbookMode = "Enum.ParticleFlipbookMode.Random",
 				Lifetime = { 0.35, 0.8 },
 				Speed = { 10, 22 },
@@ -998,11 +1058,20 @@ return {
 			},
 		},
 	},
+	lights = {
+		count = 6,
+		across = 0.35,
+		range = 14,
+		brightness = 2.2,
+		color = { 1, 0.36, 0.08 },
+	},
 	assets = {
 		TX_Slash_Strip = "rbxassetid://0",
+		TX_Mass_Strip = "rbxassetid://0",
 		TX_Flow_Strip = "rbxassetid://0",
 		TX_Dark_Strip = "rbxassetid://0",
 		TX_Decal_Fiber = "rbxassetid://0",
+		TX_Smoke_Strip = "rbxassetid://0",
 		TX_Fire_Main = "rbxassetid://0",
 		TX_Smoke = "rbxassetid://0",
 		TX_Ember = "rbxassetid://0",
