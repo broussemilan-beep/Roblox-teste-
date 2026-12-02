@@ -10,12 +10,13 @@ local function check(name, cond)
 end
 local function near(a, b, e) return math.abs(a - b) <= (e or 1e-6) end
 
-local L1 = { draw = { 0.10, 0.22 }, erode = { 0.50, 0.85 }, glow = 1.0, scale = { 0.90, 1.04 } }
+local L1 = { draw = { 0.08, 0.30 }, tail = { 0.46, 0.80 }, thin = { 0.42, 0.78 }, erode = { 0.62, 0.90 }, glow = 1.0, scale = { 0.90, 1.04 } }
 check("t=0 invisible", TL.layerState(L1, 0).reveal == 0)
-check("t=0.22 tracé complet", near(TL.layerState(L1, 0.22).reveal, 1))
+check("t=0.30 tracé complet", near(TL.layerState(L1, 0.30).reveal, 1))
+check("queue rétractée à 0.80", near(TL.layerState(L1, 0.80).tail, 1))
 local hs1, hs2 = TL.layerState(L1, 0.33).scale, TL.layerState(L1, 0.39).scale
 check("hitstop : échelle figée", near(hs1, hs2))
-check("érodé à 0.85", near(TL.layerState(L1, 0.85).erode, 1))
+check("érodé à 0.90", near(TL.layerState(L1, 0.90).erode, 1))
 local prev = -1
 for i = 0, 50 do
 	local r = TL.layerState(L1, i / 40).reveal
@@ -37,11 +38,12 @@ check("tangente unitaire", near(math.sqrt(t.x * t.x + t.y * t.y + t.z * t.z), 1,
 local Q = { radius = 1, width = 0, angle_start = 90, angle_end = 90, spiral = 0, lift = 0, cup = 0, tail = 0.1, head_power = 1 }
 local q = AM.pointAt(Q, 0, 0)
 check("Blender +Y -> Roblox -Z", near(q.x, 0, 1e-9) and near(q.z, -1, 1e-9))
-local k = AM.revealKeys(0, 0.25, 0.1, 0)
+local k = AM.revealKeys(0.25, 0.5, 0.4, 0)
 check("revealKeys bornes 0..1", k[1][1] == 0 and k[#k][1] == 1)
 check("revealKeys tête visible / reste caché", k[1][2] == 0 and k[#k][2] == 1)
 check("revealKeys tronçon non atteint", AM.revealKeys(0.5, 0.75, 0.2, 0)[1][2] == 1)
-check("revealKeys tronçon fini + érosion", near(AM.revealKeys(0, 0.25, 1, 0.3)[1][2], 0.3))
+check("revealKeys tronçon fini + érosion", near(AM.revealKeys(0.25, 0.5, 1, 0.3)[1][2], 0.3))
+check("revealKeys queue rétractée = invisible", AM.revealKeys(0.25, 0.5, 1, 0, 0.1, 1)[1][2] == 1)
 for i = 1, #k - 1 do
 	check("revealKeys triées", k[i][1] < k[i + 1][1])
 end

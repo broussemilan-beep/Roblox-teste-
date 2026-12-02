@@ -90,7 +90,7 @@ def _math(nodes, links, op, a, b=None, loc=(0, 0), clamp=False):
 
 
 def vfx_material(name: str, image_path: str, mode: str = "ADD", strength: float = 4.0,
-                 u_tiles: float = 1.0, erode_noise_scale: float = 8.0, tint=(1, 1, 1),
+                 u_tiles: float = 1.0, erode_noise_scale: float = 22.0, tint=(1, 1, 1),
                  flip_cell=None, core_boost: float = 0.0):
     """Matériau VFX texturé.
 
@@ -111,6 +111,8 @@ def vfx_material(name: str, image_path: str, mode: str = "ADD", strength: float 
     erode = _value(nodes, "Erode", 0.0, (-1000, 400))
     glow = _value(nodes, "Glow", 1.0, (-1000, 500))
     uoff = _value(nodes, "UOffset", 0.0, (-1000, 600))
+    tail = _value(nodes, "Tail", 0.0, (-1000, 700))      # rétraction de la queue (mort)
+    thin = _value(nodes, "Thin", 0.0, (-1000, 800))      # les flammes se consument vers le cœur (mort)
     # coordonnées de texture (défilement U, ou case de flipbook)
     comb = nodes.new("ShaderNodeCombineXYZ"); comb.location = (-700, 0)
     if flip_cell:
@@ -129,12 +131,30 @@ def vfx_material(name: str, image_path: str, mode: str = "ADD", strength: float 
     tex.interpolation = "Linear"
     links.new(comb.outputs[0], tex.inputs[0])
     alpha = tex.outputs["Alpha"]
-    # masque de tracé : visible là où u/u_tiles < reveal (tête légèrement adoucie)
+    # NAISSANCE / MORT (bandes) — même logique que ArcMath.luau côté Roblox :
+    #   s = position le long de l'arc (0 départ, 1 pointe) ; dv = distance au bord intérieur (0 = cœur, 1 = pointes)
+    #   tête douce (10 % de l'arc), largeur qui POUSSE derrière la tête (cœur seul -> ruban complet sur 30 %),
+    #   queue qui se rétracte (Tail), flammes qui se consument vers le cœur (Thin).
     if not flip_cell:
         s = _math(nodes, links, "DIVIDE", sep.outputs[0], u_tiles, loc=(-700, 300))
+        dv = _math(nodes, links, "SUBTRACT", 1.0, sep.outputs[1], loc=(-700, 150))
         d = _math(nodes, links, "SUBTRACT", reveal.outputs[0], s, loc=(-550, 300))
-        m = _math(nodes, links, "MULTIPLY", d, 25.0, loc=(-400, 300), clamp=True)
-        alpha = _math(nodes, links, "MULTIPLY", alpha, m, loc=(-250, 250))
+        head = _math(nodes, links, "DIVIDE", d, 0.10, loc=(-400, 300), clamp=True)
+        wf = _math(nodes, links, "DIVIDE", d, 0.30, loc=(-400, 220), clamp=True)
+        wf = _math(nodes, links, "POWER", wf, 0.6, loc=(-300, 220))
+        grow = _math(nodes, links, "SUBTRACT", _math(nodes, links, "MULTIPLY_ADD", wf, 1.0, loc=(-250, 180)), dv, loc=(-200, 180))
+        grow.node.inputs[0].links[0].from_node.inputs[2].default_value = 0.12   # le cœur est visible dès le départ
+        grow = _math(nodes, links, "MULTIPLY", grow, 14.0, loc=(-120, 180), clamp=True)
+        tm = _math(nodes, links, "SUBTRACT", s, tail.outputs[0], loc=(-550, 80))
+        tm = _math(nodes, links, "DIVIDE", tm, 0.12, loc=(-400, 80), clamp=True)
+        keep = _math(nodes, links, "MULTIPLY_ADD", thin.outputs[0], -1.05, loc=(-550, 0))
+        keep.node.inputs[2].default_value = 1.08
+        keep = _math(nodes, links, "SUBTRACT", keep, dv, loc=(-400, 0))
+        keep = _math(nodes, links, "MULTIPLY", keep, 10.0, loc=(-300, 0), clamp=True)
+        m = _math(nodes, links, "MULTIPLY", head, grow, loc=(-250, 300))
+        m = _math(nodes, links, "MULTIPLY", m, tm, loc=(-200, 300))
+        m = _math(nodes, links, "MULTIPLY", m, keep, loc=(-150, 300))
+        alpha = _math(nodes, links, "MULTIPLY", alpha, m, loc=(-100, 250))
     # érosion : seuil sur bruit (dissolution « brûlée »)
     nz = nodes.new("ShaderNodeTexNoise"); nz.location = (-700, -400)
     nz.inputs["Scale"].default_value = erode_noise_scale
@@ -143,7 +163,7 @@ def vfx_material(name: str, image_path: str, mode: str = "ADD", strength: float 
     e = _math(nodes, links, "MULTIPLY_ADD", erode.outputs[0], 1.15, loc=(-500, -400))
     e.node.inputs[2].default_value = 0.0
     k = _math(nodes, links, "SUBTRACT", nz.outputs["Fac"], e, loc=(-350, -400))
-    k = _math(nodes, links, "MULTIPLY", k, 12.0, loc=(-200, -400))
+    k = _math(nodes, links, "MULTIPLY", k, 5.0, loc=(-200, -400))
     k = _math(nodes, links, "ADD", k, 1.0, loc=(-100, -400), clamp=True)
     alpha = _math(nodes, links, "MULTIPLY", alpha, k, loc=(0, 200))
     col = tex.outputs["Color"]
@@ -445,7 +465,10 @@ class SlashVFX:
             z += rnd.uniform(-1.5, 4.0)
             lo, hi = P["sprites"].get("ember_size", (0.3, 1.0))
             size = rnd.uniform(lo, hi) * (1.25 - 0.5 * s) * (1.6 if rnd.random() < 0.15 else 1.0)
-            self._billboard(f"Ember{i:02d}", "L6_Embers", (x, y, z), size, rnd.choice(ember_mats), rnd.uniform(0, 6.28))
+            o = self._billboard(f"Ember{i:02d}", "L6_Embers", (x, y, z), size, rnd.choice(ember_mats), rnd.uniform(0, 6.28))
+            o["s"] = s                                  # naissance décalée le long de l'arc (suit la tête)
+            o["base"] = (x, y, z)
+            o["drift"] = (x * 0.12, y * 0.12, rnd.uniform(0.3, 1.2))   # éjection vers l'extérieur + légère montée
         for i in range(P["sprites"]["sparks"]):
             (x, y, z), _ = G.point_on_arc(main, rnd.uniform(0, 1), rnd.uniform(0.2, 2.0))
             self._billboard(f"Spark{i:02d}", "L6_Embers", (x, y, z + rnd.uniform(-0.5, 2)), rnd.uniform(0.4, 1.0), spark_mat)
@@ -507,8 +530,20 @@ class SlashVFX:
                     o.hide_render = not (only is None or "L1_Main" in only) or only is not None
             for o, mat, base in items:
                 o.hide_render = not vis
-                set_mat_inputs(mat, Reveal=st["reveal"], Erode=st["erode"], Glow=st["glow"])
-                if layer in ("L5_Smoke", "L6_Embers"):
+                set_mat_inputs(mat, Reveal=st["reveal"], Erode=st["erode"], Glow=st["glow"],
+                               Tail=st.get("tail", 0.0), Thin=st.get("thin", 0.0))
+                if layer == "L6_Embers" and "s" in o:
+                    # chaque éclat naît quand la tête du slash passe à sa hauteur, grossit en 0,12 s, puis dérive
+                    born = TL.LAYERS["L6_Embers"]["draw"][0] + o["s"] * 0.15
+                    age = t - born
+                    grow = min(1.0, max(0.0, age / 0.12))
+                    grow = 1 - (1 - grow) ** 3
+                    o.scale = base * grow * (1 - 0.6 * st["erode"])
+                    bx, by, bz = o["base"]; dx, dy, dz = o["drift"]
+                    a_ = max(0.0, age)
+                    o.location = (bx + dx * a_, by + dy * a_, bz + dz * a_)
+                    o.hide_render = o.hide_render or grow <= 0.01 or st["erode"] >= 0.999
+                elif layer in ("L5_Smoke", "L6_Embers"):
                     k = st["scale"] * (0.15 + 0.85 * min(1.0, st["reveal"] * 1.2))
                     o.scale = base * k
                     o.hide_render = o.hide_render or st["reveal"] <= 0.01

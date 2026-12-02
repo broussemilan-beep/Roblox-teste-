@@ -85,22 +85,47 @@ function ArcMath.segments(p: ArcParams, n: number): { Segment }
 	return out
 end
 
--- Séquence de transparence d'un tronçon [s0, s1] pour un tracé `reveal` (0..1) et une érosion (0..1).
--- Renvoie des paires {temps, valeur} triées, 0 et 1 inclus (prêt pour NumberSequence, ≤ 6 points).
-function ArcMath.revealKeys(s0: number, s1: number, reveal: number, erode: number, soft: number?): { { number } }
+-- Séquence de transparence d'un tronçon [s0, s1] : visible entre la QUEUE (tail) et la TÊTE (reveal),
+-- tête et queue adoucies, `erode` = transparence de fond (dissolution). Paires {temps, valeur} triées,
+-- 0 et 1 inclus, ≤ 8 points (prêt pour NumberSequence). Miroir du matériau Blender (blender_scene.py).
+function ArcMath.revealKeys(s0: number, s1: number, reveal: number, erode: number, soft: number?, tail: number?): { { number } }
 	local base = math.clamp(erode, 0, 1)
-	local head = math.clamp((reveal - s0) / (s1 - s0), 0, 1) -- tête du slash dans le tronçon (0..1)
-	local sw = math.clamp((soft or 0.06) / (s1 - s0), 0.001, 0.5)
-	if head <= 0 then
-		return { { 0, 1 }, { 1, 1 } }
+	local span = s1 - s0
+	local sh = math.max((soft or 0.10) / span, 0.002)          -- douceur de la tête (en fraction du tronçon)
+	local st = 0.12 / span                                      -- douceur de la queue
+	local head = (reveal - s0) / span                           -- position de la tête dans le tronçon
+	local tl = ((tail or 0) - s0) / span                        -- position de la queue dans le tronçon
+	-- visibilité en x (0..1 dans le tronçon) : min(rampe tête, rampe queue)
+	local function vis(x: number): number
+		local h = math.clamp((head - x) / sh, 0, 1)
+		local q = math.clamp((x - tl) / st, 0, 1)
+		return math.min(h, q)
 	end
-	if head >= 1 then
-		return { { 0, base }, { 1, base } }
+	local xs = { 0, 1, head - sh, head, tl, tl + st }
+	table.sort(xs)
+	local keys = {}
+	local last = -1
+	for _, x in xs do
+		local xc = math.clamp(x, 0, 1)
+		if xc > last + 0.0005 or (#keys == 0) then
+			local v = vis(xc)
+			table.insert(keys, { xc, 1 - (1 - base) * v })
+			last = xc
+		end
 	end
-	-- temps strictement croissants (sinon NumberSequence.new lève une erreur), même pour une tête minuscule
-	local hk = math.clamp(head, 0.002, 0.999)
-	local a = math.clamp(hk - sw, 0.001, hk - 0.0005)
-	return { { 0, base }, { a, base }, { hk, 1 }, { 1, 1 } }
+	keys[1][1] = 0
+	if keys[#keys][1] < 1 then
+		table.insert(keys, { 1, 1 - (1 - base) * vis(1) })
+	end
+	keys[#keys][1] = 1
+	return keys
+end
+
+-- Facteur de largeur à la position s : le ruban POUSSE derrière la tête (cœur seul -> plein sur 30 % de l'arc)
+-- et s'amincit vers le cœur pendant la mort (thin).
+function ArcMath.widthFactor(s: number, reveal: number, thin: number): number
+	local grow = math.clamp((reveal - s) / 0.30, 0, 1) ^ 0.6
+	return math.max(0.12, grow) * (1 - 0.85 * math.clamp(thin, 0, 1))
 end
 
 return ArcMath

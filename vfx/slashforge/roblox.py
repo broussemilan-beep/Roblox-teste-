@@ -146,7 +146,8 @@ def build_config(preset: dict, arcs: list, meshes_info: dict, assets: dict, hrp_
         "hitstop": {"start": TL.HITSTOP[0], "stop": TL.HITSTOP[1]},
         "impact": {"shake": 0.35, "shakeTime": 0.18, "flashTint": [1, 0.55, 0.35]},
         "layers": {k: {"draw": list(v["draw"]), "erode": list(v["erode"]), "glow": v["glow"],
-                       "scale": list(v["scale"])} for k, v in TL.LAYERS.items()},
+                       "scale": list(v["scale"]), "tail": list(v["tail"]), "thin": list(v["thin"])}
+                   for k, v in TL.LAYERS.items()},
         "root": to_roblox_cf(loc, root["rotation_deg"]),
         "beams": beams,
         "meshes": meshes,

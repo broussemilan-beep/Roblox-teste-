@@ -24,13 +24,13 @@ FLASH = (0.34, 0.06)            # (instant, largeur) du flash d'impact (pic de g
 HITSTOP = (0.32, 0.40)          # micro-pause : l'échelle se fige pendant l'impact
 
 # par couche : départ du tracé, fin du tracé, début / fin d'érosion, glow max, échelle (début, fin)
-LAYERS = {
-    "L1_Main":  dict(draw=(0.10, 0.22), erode=(0.50, 0.85), glow=1.00, scale=(0.90, 1.04)),
-    "L2_Fire":  dict(draw=(0.11, 0.25), erode=(0.48, 0.80), glow=1.00, scale=(0.90, 1.08)),
-    "L3_Fiber": dict(draw=(0.13, 0.28), erode=(0.52, 0.90), glow=0.90, scale=(0.88, 1.12)),
-    "L4_Dark":  dict(draw=(0.10, 0.23), erode=(0.45, 0.78), glow=1.00, scale=(0.90, 1.06)),
-    "L5_Smoke": dict(draw=(0.02, 0.30), erode=(0.45, 0.95), glow=0.60, scale=(0.75, 1.35)),
-    "L6_Embers": dict(draw=(0.26, 0.45), erode=(0.70, 0.95), glow=1.00, scale=(0.60, 1.40)),
+LAYERS = {   # draw = tracé, tail = rétraction de la queue, thin = flammes consumées, erode = dissolution finale
+    "L1_Main":  dict(draw=(0.08, 0.30), tail=(0.46, 0.80), thin=(0.42, 0.78), erode=(0.62, 0.90), glow=1.00, scale=(0.90, 1.04)),
+    "L2_Fire":  dict(draw=(0.09, 0.33), tail=(0.44, 0.78), thin=(0.38, 0.74), erode=(0.58, 0.86), glow=1.00, scale=(0.90, 1.08)),
+    "L3_Fiber": dict(draw=(0.11, 0.36), tail=(0.50, 0.85), thin=(0.48, 0.80), erode=(0.64, 0.92), glow=0.90, scale=(0.88, 1.12)),
+    "L4_Dark":  dict(draw=(0.08, 0.31), tail=(0.42, 0.76), thin=(0.36, 0.72), erode=(0.56, 0.84), glow=1.00, scale=(0.90, 1.06)),
+    "L5_Smoke": dict(draw=(0.02, 0.30), tail=(0.50, 0.90), thin=(0.45, 0.90), erode=(0.45, 0.95), glow=0.60, scale=(0.75, 1.35)),
+    "L6_Embers": dict(draw=(0.26, 0.45), tail=(0.70, 0.95), thin=(0.70, 0.95), erode=(0.70, 0.95), glow=1.00, scale=(0.60, 1.40)),
 }
 
 
@@ -40,6 +40,10 @@ def ease_out_expo(x):
 
 def ease_out_cubic(x):
     return 1 - (1 - x) ** 3
+
+
+def ease_in_out(x):
+    return x * x * (3 - 2 * x)
 
 
 def ease_in_quad(x):
@@ -61,15 +65,17 @@ def phase_at(t: float) -> str:
 
 def layer_state(layer: str, t: float) -> dict:
     L = LAYERS[layer]
-    reveal = ease_out_expo(_norm(t, *L["draw"]))
+    reveal = ease_out_cubic(_norm(t, *L["draw"]))      # tracé lisible (l'expo faisait « pop »)
     erode = ease_in_quad(_norm(t, *L["erode"]))
+    tail = ease_in_out(_norm(t, *L["tail"]))
+    thin = ease_in_out(_norm(t, *L["thin"]))
     s0, s1 = L["scale"]
     ts = t if t < HITSTOP[0] else (HITSTOP[0] if t < HITSTOP[1] else t - (HITSTOP[1] - HITSTOP[0]))
     scale = s0 + (s1 - s0) * ease_out_cubic(_norm(ts, L["draw"][0], L["erode"][1]))
     # glow : suit le tracé, petit flash à l'impact, retombe avec l'érosion (pas de néon permanent)
     flash = math.exp(-((t - FLASH[0]) / FLASH[1]) ** 2) * 0.35
     glow = L["glow"] * (min(1.0, reveal * 1.5) + flash) * (1 - erode * 0.7)
-    return dict(reveal=reveal, erode=erode, glow=glow, scale=scale)
+    return dict(reveal=reveal, erode=erode, glow=glow, scale=scale, tail=tail, thin=thin)
 
 
 def snapshot(t: float) -> dict:

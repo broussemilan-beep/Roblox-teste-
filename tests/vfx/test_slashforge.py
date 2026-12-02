@@ -176,5 +176,46 @@ J = R6.animation_to_json(AM, 30); A2 = R6.animation_from_json(json.loads(json.du
 check("anim JSON aller-retour", all(np.allclose(A2.sample(t)[j], AM.sample(t)[j], atol=1e-9) for t in (0, 0.05, 0.1) for j in R6.ORDER))
 check("37 points clés", len(R6.KEYPOINTS_37) == 37 and R6.KEYPOINTS_37[26][0] == "Right Arm Bottom")
 
+# --- naissance / mort : portage Python EXACT de ArcMath.revealKeys / widthFactor (Luau) ---
+def reveal_keys(s0, s1, reveal, erode, soft=0.10, tail=0.0):
+    base = min(max(erode, 0), 1); span = s1 - s0
+    sh = max(soft / span, 0.002); st = 0.12 / span
+    head = (reveal - s0) / span; tl = (tail - s0) / span
+    vis = lambda x: min(min(max((head - x) / sh, 0), 1), min(max((x - tl) / st, 0), 1))  # noqa: E731
+    keys, last = [], -1
+    for x in sorted([0, 1, head - sh, head, tl, tl + st]):
+        xc = min(max(x, 0), 1)
+        if xc > last + 0.0005 or not keys:
+            keys.append([xc, 1 - (1 - base) * vis(xc)]); last = xc
+    keys[0][0] = 0
+    if keys[-1][0] < 1:
+        keys.append([1, 1 - (1 - base) * vis(1)])
+    keys[-1][0] = 1
+    return keys
+
+
+src_am = open(os.path.join(REPO, "src", "VFX", "SlashEvolution", "ArcMath.luau"), encoding="utf-8").read()
+check("portage revealKeys à jour (douceur queue 0.12)", "local st = 0.12 / span" in src_am)
+rng2 = np.random.default_rng(11); bad = 0
+for _ in range(2000):
+    s0 = rng2.uniform(0, 0.9); s1 = s0 + rng2.uniform(0.05, 0.5)
+    k = reveal_keys(s0, s1, rng2.uniform(-0.2, 1.2), rng2.uniform(0, 1), 0.10, rng2.uniform(-0.2, 1.2))
+    ts = [a for a, _ in k]
+    if not (ts[0] == 0 and ts[-1] == 1 and all(a < b for a, b in zip(ts, ts[1:])) and len(k) <= 20
+            and all(0 <= v <= 1 for _, v in k)):
+        bad += 1
+check("revealKeys : NumberSequence valide (2000 cas aléatoires)", bad == 0, bad)
+check("revealKeys : avant le tracé tout est caché", all(v == 1 for _, v in reveal_keys(0.5, 0.75, 0.2, 0)))
+check("revealKeys : queue passée -> caché", all(v == 1 for _, v in reveal_keys(0.25, 0.5, 1.0, 0, 0.1, 1.0)))
+check("revealKeys : milieu de tenue -> visible", reveal_keys(0.25, 0.5, 1.0, 0, 0.1, 0.0)[0][1] == 0)
+cov = []
+for t in np.arange(0, 1.0, 1 / 48):
+    st_ = TL.layer_state("L1_Main", t)
+    xs = np.linspace(0, 1, 200)
+    cov.append(np.mean([min(min(max((st_["reveal"] - x) / 0.1, 0), 1), min(max((x - st_["tail"]) / 0.12, 0), 1))
+                        * (1 - st_["thin"] * 0.85) for x in xs]))
+jumps = np.max(np.abs(np.diff(cov)))
+check("naissance/mort progressives (couverture : saut max < 25 %/image à 48 i/s)", jumps < 0.25, jumps)
+
 print(f"{ok} réussis, {ko} échecs")
 sys.exit(1 if ko else 0)

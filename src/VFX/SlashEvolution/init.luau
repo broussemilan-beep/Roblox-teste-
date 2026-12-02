@@ -249,10 +249,12 @@ end
 local function updateBeams(arc, st)
 	local erode = st.erode
 	for _, it in arc.items do
-		local keys = ArcMath.revealKeys(it.seg.s0, it.seg.s1, st.reveal, erode, 0.05)
+		local keys = ArcMath.revealKeys(it.seg.s0, it.seg.s1, st.reveal, erode, 0.10, st.tail)
 		it.beam.Transparency = numberSeq(keys)
-		it.beam.Width0 = it.seg.w0 * st.scale * arc.S
-		it.beam.Width1 = it.seg.w1 * st.scale * arc.S
+		local k0 = ArcMath.widthFactor(it.seg.s0, st.reveal, st.thin)
+		local k1 = ArcMath.widthFactor(it.seg.s1, st.reveal, st.thin)
+		it.beam.Width0 = it.seg.w0 * st.scale * arc.S * k0
+		it.beam.Width1 = it.seg.w1 * st.scale * arc.S * k1
 		it.beam.Brightness = (arc.spec.brightness or 1) * st.glow
 	end
 	-- l'arc grandit (pic) : on écarte les attachments du centre
