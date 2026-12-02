@@ -47,6 +47,8 @@ def main():
     B.setup_render(preset["render"], w, h, job.get("samples", 48))
     mp = os.path.join(out, "manifest.json")      # rendu partiel (--only) : on complète l'existant
     manifest = json.load(open(mp)) if os.path.exists(mp) else {"shots": {}, "meshes": {}}
+    if any(sh["name"].startswith("anim_") for sh in job.get("shots", [])):   # nouvelle anim : oublie l'ancienne
+        manifest["shots"] = {k: v for k, v in manifest["shots"].items() if not k.startswith("anim_")}
     floor = bpy.data.objects["Floor"]
     dummy = B.build_dummy()
     previews = B.mesh_preview_objects(vfx)
