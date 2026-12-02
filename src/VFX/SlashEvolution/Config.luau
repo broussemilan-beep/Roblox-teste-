@@ -682,6 +682,34 @@ return {
 				ZOffset = 1,
 			},
 		},
+		Fragments = {
+			texture = "TX_Ember",
+			along = { 0.1, 0.25, 0.4, 0.55, 0.7, 0.85 },
+			across = 0.4,
+			followTail = true,
+			count = 3,
+			bursts = {  },
+			props = {
+				FlipbookLayout = "Enum.ParticleFlipbookLayout.Grid4x4",
+				FlipbookMode = "Enum.ParticleFlipbookMode.Random",
+				Lifetime = { 0.3, 0.45 },
+				Speed = { 6, 12 },
+				SpreadAngle = { 55, 55 },
+				Drag = 6,
+				Acceleration = { 0, -12, 0 },
+				Size = {
+					{ 0, 2 },
+					{ 0.2, 1.8 },
+					{ 1, 0 },
+				},
+				Rotation = { 0, 360 },
+				RotSpeed = { -300, 300 },
+				LightEmission = 0.2,
+				LightInfluence = 0,
+				Brightness = 1.2,
+				ZOffset = 1.5,
+			},
+		},
 		Smoke = {
 			texture = "TX_Smoke",
 			along = { 0.1, 0.5, 0.9 },
@@ -763,6 +791,7 @@ return {
 			mirror = false,
 			shake = 0.743,
 			emitScale = 0.862,
+			impactFrames = 2,
 			angleMap = { 125, 225, 0, 230.715 },
 			revealCurve = {
 				{ 0, 0 },
@@ -801,6 +830,7 @@ return {
 			mirror = false,
 			shake = 0.243,
 			emitScale = 0.493,
+			impactFrames = 1,
 			layers = { "L1_Main", "L2_Fire", "L4_Dark", "L6_Embers" },
 			angleMap = { 125, 225, 0, 210.312 },
 			revealCurve = {
@@ -840,6 +870,7 @@ return {
 			mirror = false,
 			shake = 0.246,
 			emitScale = 0.496,
+			impactFrames = 1,
 			layers = { "L1_Main", "L2_Fire", "L4_Dark", "L6_Embers" },
 			angleMap = { 125, 225, 0, 237.49 },
 			revealCurve = {
@@ -874,6 +905,7 @@ return {
 		fps = 12,
 		variants = 3,
 	},
+	twosFps = 12,
 	headFlare = {
 		light = 4,
 		perFrame = 2,
@@ -898,6 +930,7 @@ return {
 	},
 	combo = {
 		animation = "V11_SlashCombo_R6",
+		lead = 0.1,
 		steps = {
 			{
 				marker = "Slash1",
