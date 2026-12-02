@@ -173,6 +173,37 @@ local function buildEmitters(anchor: BasePart, rootSpec)
 	return out
 end
 
+-- Lumières de feu : le feu « éclaire » le sol et le perso (indispensable sans additif)
+local function buildLights(anchor: BasePart, rootSpec)
+	local L = Config.lights
+	local out = {}
+	if not L or L.count == 0 then
+		return out
+	end
+	local arcCF = cframeFrom(rootSpec.cf)
+	for i = 1, L.count do
+		local s = (i - 0.5) / L.count
+		local a = Instance.new("Attachment")
+		a.CFrame = arcCF * CFrame.new(v3(ArcMath.pointAt(rootSpec.params, s, L.across)))
+		a.Parent = anchor
+		local pl = Instance.new("PointLight")
+		pl.Color = Color3.new(L.color[1], L.color[2], L.color[3])
+		pl.Range = L.range
+		pl.Brightness = 0
+		pl.Shadows = false
+		pl.Parent = a
+		table.insert(out, { light = pl, s = s })
+	end
+	return out
+end
+
+local function updateLights(lights, st)
+	for _, l in lights do
+		local head = math.clamp((st.reveal - l.s) * 6, 0, 1)
+		l.light.Brightness = Config.lights.brightness * head * st.glow
+	end
+end
+
 -- -------------------------------------------------------------- update ----
 local function updateBeams(arc, st)
 	local erode = st.erode
@@ -262,6 +293,7 @@ function Slash.Play(target, opts)
 		end
 	end
 	local emitters = buildEmitters(anchor, Config.beams[1])
+	local lights = buildLights(anchor, Config.beams[1])
 	local speed = opts.speed or 1
 	local t0 = os.clock()
 	local lastPhase = nil
@@ -279,6 +311,7 @@ function Slash.Play(target, opts)
 		for _, arc in arcs do
 			updateBeams(arc, SlashTimeline.layerState(Config.layers[arc.layer], t, Config))
 		end
+		updateLights(lights, SlashTimeline.layerState(Config.layers.L1_Main, t, Config))
 		for _, m in meshes do
 			updateMesh(m, SlashTimeline.layerState(Config.layers[m.layer], t, Config), t)
 		end

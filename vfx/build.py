@@ -78,6 +78,8 @@ def main():
     ap.add_argument("--only", nargs="*", help="noms de rendus à faire (ex. hero view_top)")
     ap.add_argument("--assets", help="JSON {TX_Slash_Strip: 'rbxassetid://123', ...}")
     ap.add_argument("--skip-render", action="store_true", help="réutilise les rendus existants")
+    ap.add_argument("--no-anim", action="store_true", help="ne pas rendre l'aperçu animé (GIF)")
+    ap.add_argument("--fps", type=int, default=24)
     a = ap.parse_args()
     preset = json.load(open(a.preset))
     out = a.out; os.makedirs(out, exist_ok=True)
@@ -93,6 +95,12 @@ def main():
     if not a.skip_render:
         print("[2/4] Blender : scène, rendus, export meshes…", flush=True)
         sl = shots(a.quick)
+        anim = []
+        if not a.no_anim and not a.only:
+            n = int(round(TL.DURATION * a.fps)) + 1
+            anim = [dict(name=f"anim_{i:03d}", camera="hero", t=i / a.fps, res=[480, 270] if a.quick else [720, 405],
+                         samples=8 if a.quick else 16) for i in range(n)]
+            sl += anim
         if a.only:
             sl = [s for s in sl if s["name"] in a.only]
         job = dict(preset=a.preset, textures=tex, out=renders, shots=sl, export_meshes=not a.only,
@@ -130,6 +138,16 @@ def main():
     sheet = SH.compose(manifest["shots"], tex, manifest.get("meshes", {}), stats,
                        "V11 – Slash Evolution", os.path.join(out, name + "_sheet.png"))
     shutil.copy(manifest["shots"]["hero"], os.path.join(out, name + "_hero.png"))
+    frames = sorted(k for k in manifest["shots"] if k.startswith("anim_"))
+    if frames:
+        from PIL import Image
+        ims = [Image.open(manifest["shots"][k]).convert("RGB") for k in frames]
+        ims += [ims[-1]] * 6                     # petite pause avant de boucler
+        gif = os.path.join(out, name + "_anim.gif")
+        ims[0].save(gif, save_all=True, append_images=ims[1:], duration=int(1000 / a.fps), loop=0, optimize=True)
+        slow = os.path.join(out, name + "_anim_x025.gif")   # ralenti x0.25 pour lire les 5 phases
+        ims[0].save(slow, save_all=True, append_images=ims[1:], duration=int(4000 / a.fps), loop=0, optimize=True)
+        print(f"      {os.path.relpath(gif, REPO)} ({len(frames)} images à {a.fps} i/s) + ralenti x0.25")
     print(f"      {os.path.relpath(sheet, REPO)}")
     print(f"Terminé en {time.time() - t0:.0f}s")
 

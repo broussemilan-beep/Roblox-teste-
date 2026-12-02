@@ -91,7 +91,7 @@ def _math(nodes, links, op, a, b=None, loc=(0, 0), clamp=False):
 
 def vfx_material(name: str, image_path: str, mode: str = "ADD", strength: float = 4.0,
                  u_tiles: float = 1.0, erode_noise_scale: float = 8.0, tint=(1, 1, 1),
-                 flip_cell=None):
+                 flip_cell=None, core_boost: float = 0.0):
     """Matériau VFX texturé.
 
     mode ADD   : feu additif (Transparent + Emission) -> éclaire la scène.
@@ -164,6 +164,17 @@ def vfx_material(name: str, image_path: str, mode: str = "ADD", strength: float 
         links.new(add.outputs[0], out.inputs["Surface"])
     else:  # ALPHA et INK : alpha-blend, la couleur ne s'additionne pas
         st = _math(nodes, links, "MULTIPLY", glow.outputs[0], strength, loc=(450, -150))
+        if core_boost > 0:
+            # glow SÉLECTIF : seuls les blancs du cœur dépassent 1 (et déclenchent le bloom),
+            # le reste garde sa couleur exacte -> pas de néon, mais une lame qui « brûle »
+            bw = nodes.new("ShaderNodeRGBToBW"); bw.location = (150, -300)
+            links.new(col, bw.inputs[0])
+            mr = nodes.new("ShaderNodeMapRange"); mr.location = (300, -300)
+            mr.interpolation_type = "SMOOTHSTEP"
+            mr.inputs["From Min"].default_value = 0.80; mr.inputs["From Max"].default_value = 0.97
+            mr.inputs["To Min"].default_value = 1.0; mr.inputs["To Max"].default_value = 1.0 + core_boost
+            links.new(bw.outputs[0], mr.inputs["Value"])
+            st = _math(nodes, links, "MULTIPLY", st, mr.outputs[0], loc=(600, -200))
         links.new(st, em.inputs["Strength"])
         mix = nodes.new("ShaderNodeMixShader"); mix.location = (900, 0)
         links.new(alpha, mix.inputs[0])
@@ -253,9 +264,9 @@ def build_character(cfg):
     """Avatar bloc (gabarit R15 approximatif, studs) : tenue sombre, cheveux blancs en pics, katana."""
     col = collection("Character")
     root = bpy.data.objects.new("Avatar", None); col.objects.link(root)
-    cloth = solid_material("M_Cloth", (0.025, 0.022, 0.024), 0.7)
+    cloth = solid_material("M_Cloth", (0.010, 0.009, 0.010), 0.55)
     skin = solid_material("M_Face", (0.01, 0.01, 0.01), 0.5)
-    hair = solid_material("M_Hair", (0.92, 0.92, 0.95), 0.45)
+    hair = solid_material("M_Hair", (0.95, 0.95, 0.97), 0.4, 0, (1.0, 0.92, 0.88), 0.12)
     steel = solid_material("M_Blade", (0.6, 0.6, 0.62), 0.2, 1.0)
     edge = solid_material("M_BladeGlow", (1, 0.4, 0.1), 0.3, 0, (1.0, 0.45, 0.08), 25.0)
     accent = solid_material("M_Accent", (0.09, 0.012, 0.012), 0.6)
@@ -276,6 +287,10 @@ def build_character(cfg):
     box("LeftArm", (0.9, 0.9, 2.0), (-1.45, 0.3, 3.1), cloth, (math.radians(35), math.radians(-10), 0))
     rarm = box("RightArm", (0.9, 0.9, 2.0), (1.55, 0.45, 3.2), cloth, (math.radians(70), 0, math.radians(-55)))
     box("Scarf", (2.1, 1.15, 0.35), (0, 0.05, 4.1), accent)
+    mark = solid_material("M_Mark", (0.3, 0.0, 0.0), 0.5, 0, (1.0, 0.06, 0.02), 18.0)
+    for sgn in (-1, 1):   # X rouge lumineux sur le torse + yeux
+        box(f"MarkX{sgn}", (0.14, 0.06, 1.15), (0, 0.6, 3.35), mark, (math.radians(10), math.radians(38 * sgn), 0))
+        box(f"Eye{sgn}", (0.2, 0.05, 0.09), (0.25 * sgn, 0.78, 4.8), mark)
     bpy.ops.mesh.primitive_uv_sphere_add(radius=0.72, location=(0, 0.1, 4.75), segments=24, ring_count=12)
     head = link(bpy.context.object, col); head.name = "Head"; head.scale = (1, 1, 0.95)
     head.data.materials.append(skin); head.parent = root
@@ -330,13 +345,14 @@ class SlashVFX:
 
     # -- arcs --
     def arc(self, name, layer, params: G.ArcParams, tex_key, mode="ADD", strength=4.0,
-            offset=(0, 0, 0), rot=(0, 0, 0), tint=(1, 1, 1)):
+            offset=(0, 0, 0), rot=(0, 0, 0), tint=(1, 1, 1), core_boost=0.0):
         v, f, uv = G.arc_ribbon(params)
         me = mesh_from_arrays(name, v, f, uv)
         o = bpy.data.objects.new(name, me); self.col.objects.link(o)
         o.parent = self.root; o.location = offset
         o.rotation_euler = Euler([math.radians(a) for a in rot])
-        mat = vfx_material("M_" + name, self.tex[tex_key], mode, strength, params.u_tiles, tint=tint)
+        mat = vfx_material("M_" + name, self.tex[tex_key], mode, strength, params.u_tiles, tint=tint,
+                           core_boost=core_boost)
         me.materials.append(mat)
         vfx_object_settings(o)
         o["tris"] = G.tri_count(params); o["arc"] = str(params.to_dict())
@@ -349,10 +365,12 @@ class SlashVFX:
             prm = G.ArcParams(**spec["params"])
             o = self.arc(spec["name"], spec["layer"], prm, spec["texture"], spec.get("mode", "ADD"),
                          spec.get("strength", 4.0), tuple(spec.get("offset", (0, 0, 0))),
-                         tuple(spec.get("rot", (0, 0, 0))), tuple(spec.get("tint", (1, 1, 1))))
+                         tuple(spec.get("rot", (0, 0, 0))), tuple(spec.get("tint", (1, 1, 1))),
+                         spec.get("core_boost", 0.0))
             if spec.get("export_as"):
                 self.meshes.setdefault(spec["export_as"], []).append(o)
         self._sprites()
+        self.fire_lights()
         return self
 
     # -- sprites (embers, étincelles, fumée) en billboards face caméra --
@@ -375,18 +393,19 @@ class SlashVFX:
     def _sprites(self):
         P = self.p; rnd = random.Random(P.get("seed", 7))
         main = G.ArcParams(**P["arcs"][0]["params"])
+        eg = P["sprites"].get("ember_grid", 4)
         ember_mats = [vfx_material(f"M_Ember{i}", self.tex["TX_Ember"], P["sprites"].get("ember_mode", "ADD"),
-                                   P["sprites"]["ember_strength"],
-                                   flip_cell=(2, i)) for i in range(4)]
+                                   P["sprites"]["ember_strength"], flip_cell=(eg, i)) for i in range(eg * eg)]
         spark_mat = vfx_material("M_Spark", self.tex["TX_Spark"], "ADD", P["sprites"]["spark_strength"], flip_cell=(1, 0))
         smoke_mats = [vfx_material(f"M_Smoke{i}", self.tex["TX_Smoke"], "ALPHA", P["sprites"]["smoke_strength"],
                                    flip_cell=(4, i), tint=(1.0, 0.75, 0.7)) for i in (2, 5, 7, 9)]
         for i in range(P["sprites"]["embers"]):
             s = rnd.uniform(0.0, 1.0)
-            t = rnd.uniform(0.6, 2.6)  # au-delà du bord : éclats éjectés vers l'extérieur
+            t = rnd.uniform(0.4, 3.2)  # au-delà du bord : éclats éjectés vers l'extérieur
             (x, y, z), _ = G.point_on_arc(main, s, t)
-            z += rnd.uniform(-1.0, 3.5)
-            size = rnd.uniform(0.3, 1.0) * (1.2 - 0.5 * s)
+            z += rnd.uniform(-1.5, 4.0)
+            lo, hi = P["sprites"].get("ember_size", (0.3, 1.0))
+            size = rnd.uniform(lo, hi) * (1.25 - 0.5 * s) * (1.6 if rnd.random() < 0.15 else 1.0)
             self._billboard(f"Ember{i:02d}", "L6_Embers", (x, y, z), size, rnd.choice(ember_mats), rnd.uniform(0, 6.28))
         for i in range(P["sprites"]["sparks"]):
             (x, y, z), _ = G.point_on_arc(main, rnd.uniform(0, 1), rnd.uniform(0.2, 2.0))
@@ -395,6 +414,27 @@ class SlashVFX:
             ang = rnd.uniform(0, 2 * math.pi); r = rnd.uniform(3.0, main.radius * 1.3)
             self._billboard(f"Smoke{i:02d}", "L5_Smoke", (r * math.cos(ang), r * math.sin(ang), rnd.uniform(0.5, 3.0)),
                             rnd.uniform(4.0, 8.0), rnd.choice(smoke_mats), rnd.uniform(0, 6.28))
+
+    def fire_lights(self):
+        """Lumières de feu le long de l'arc : le feu « éclaire » le sol, le perso, les cheveux.
+
+        Équivalent Roblox : des PointLight sur les attachments de l'arc (Config.lights),
+        animées par le glow de la timeline. Indispensable dès qu'on quitte l'additif (INK).
+        """
+        L = self.p.get("lights")
+        if not L:
+            return
+        main = G.ArcParams(**self.p["arcs"][0]["params"])
+        self.lights = []
+        for i in range(L["count"]):
+            s = (i + 0.5) / L["count"]
+            (x, y, z), _ = G.point_on_arc(main, s, L.get("across", 0.35))
+            ld = bpy.data.lights.new(f"FireLight{i}", "POINT")
+            ld.color = L.get("color", (1.0, 0.36, 0.08)); ld.shadow_soft_size = L.get("radius", 1.2)
+            o = bpy.data.objects.new(f"FireLight{i}", ld); self.col.objects.link(o)
+            o.parent = self.root; o.location = (x, y, z + L.get("z", 0.5))
+            o.visible_camera = False
+            self.lights.append((o, s, L["energy"]))
 
     def face_camera(self, cam):
         """Oriente les billboards vers la caméra (en gardant leur rotation propre)."""
@@ -417,6 +457,11 @@ class SlashVFX:
         for layer, items in self.layers.items():
             st = TL.layer_state(layer, t)
             vis = only is None or layer in only
+            if layer == "L1_Main":
+                for o, s_, e in getattr(self, "lights", []):
+                    head = min(1.0, max(0.0, (st["reveal"] - s_) * 6))
+                    o.data.energy = e * head * st["glow"]
+                    o.hide_render = not (only is None or "L1_Main" in only) or only is not None
             for o, mat, base in items:
                 o.hide_render = not vis
                 set_mat_inputs(mat, Reveal=st["reveal"], Erode=st["erode"], Glow=st["glow"])
@@ -512,6 +557,24 @@ def _compositor_glow(cfg):
             except (AttributeError, TypeError):
                 pass
         nt.links.new(prev, g.inputs["Image"]); prev = g.outputs["Image"]
+    try:  # vignette douce + ombres réchauffées : le « grade » des planches VFX
+        cb = nt.nodes.new("CompositorNodeColorBalance")
+        cb.correction_method = "LIFT_GAMMA_GAIN"
+        cb.lift = (1.0, 0.96, 0.95); cb.gamma = (1.02, 1.0, 0.98); cb.gain = (1.04, 1.0, 0.96)
+        nt.links.new(prev, cb.inputs["Image"]); prev = cb.outputs["Image"]
+        em = nt.nodes.new("CompositorNodeEllipseMask")
+        em.width, em.height = cfg.get("vignette", (0.95, 0.9))
+        bl = nt.nodes.new("CompositorNodeBlur"); bl.filter_type = "FAST_GAUSS"
+        bl.use_relative = True; bl.factor_x = bl.factor_y = 30.0
+        nt.links.new(em.outputs["Mask"], bl.inputs["Image"])
+        mr = nt.nodes.new("CompositorNodeMapRange")
+        nt.links.new(bl.outputs["Image"], mr.inputs["Value"])
+        mr.inputs["To Min"].default_value = cfg.get("vignette_strength", 0.55)
+        mx = nt.nodes.new("CompositorNodeMixRGB"); mx.blend_type = "MULTIPLY"
+        nt.links.new(prev, mx.inputs[1]); nt.links.new(mr.outputs["Value"], mx.inputs[2])
+        prev = mx.outputs["Image"]
+    except Exception as e:  # le grade est un bonus : jamais bloquant
+        print("[slashforge] grade ignoré :", e)
     nt.links.new(prev, comp.inputs["Image"])
 
 

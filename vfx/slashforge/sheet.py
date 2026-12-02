@@ -166,7 +166,7 @@ def compose(shots: dict, tex: dict, meshes: dict, stats: dict, title: str, out_p
     # -- couches
     S.panel(6, 566, 1532, 714, "Décomposition par Couches (Assets séparés)")
     lay = [("layer_L1", "L1. Lame Principale", "(Beam / Mesh)"), ("layer_L2", "L2. Matière de Feu", "(Texture Animée)"),
-           ("layer_L3", "L3. Déchirures / Fibres", "(Beam / Trail)"), ("layer_L4", "L4. Soutien Sombre", "(Mesh / Texture)"),
+           ("layer_L3", "L3. Déchirures / Fibres", "(Beam / Trail)"), ("layer_L4", "L4. Soutien Sombre", "(Encre peinte)"),
            ("layer_L5", "L5. Fumée / Volume", "(Particules)"), ("layer_L6", "L6. Résidus / Étincelles", "(Particules)")]
     for i, (k, lab, sub) in enumerate(lay):
         x0 = 16 + i * 196
@@ -184,7 +184,7 @@ def compose(shots: dict, tex: dict, meshes: dict, stats: dict, title: str, out_p
         S.image(on_black(sh(k)), x0, 752, x0 + 115, 930, lab, sub)
     # -- textures
     S.panel(518, 720, 918, 1000, "Textures (Spritesheet & Variations)")
-    txs = ["TX_Slash_Strip", "TX_Dark_Strip", "TX_Smoke", "TX_Ember"]
+    txs = ["TX_Slash_Strip", "TX_Mass_Strip", "TX_Dark_Strip", "TX_Ember"]
     for i, k in enumerate(txs):
         x0 = 530 + i * 96
         S.image(texture_tile(tex[k]), x0, 752, x0 + 90, 842, None, fit="cover")
@@ -194,7 +194,7 @@ def compose(shots: dict, tex: dict, meshes: dict, stats: dict, title: str, out_p
     S.panel(924, 720, 1148, 1000, "Structure Roblox (Asset Pack)")
     tree = ["+ V11_SlashEvolution (ModuleScript)", "   + Meshes", "       Mesh_Main  .obj/.fbx", "       Mesh_Flow",
             "       Mesh_Dark", "   + Textures", "       TX_Slash_Strip / Flow", "       TX_Fire_Main (4×4 anim)",
-            "       TX_Smoke (4×4 anim)", "       TX_Ember (2×2 random)", "   + Modules", "       Config (généré)",
+            "       TX_Mass / Smoke_Strip", "       TX_Ember (4×4 random)", "   + Modules", "       Config (généré)",
             "       SlashTimeline · ArcMath", "   + ParticleEmitters", "       Embers · Sparks · Smoke · FireBurst"]
     for i, line in enumerate(tree):
         S.text(934, 748 + i * 16.3, line, 10.5, "Medium" if "+ " in line else "Regular", TXT if "+ " in line else DIM)
@@ -204,7 +204,7 @@ def compose(shots: dict, tex: dict, meshes: dict, stats: dict, title: str, out_p
     S.panel(1154, 906, 1532, 1000, "Informations Techniques")
     info = [("Durée Totale", f"~ {stats['duration']}s"), ("Triangles (Total)", f"~ {stats['tris']:,} tris".replace(",", " ")),
             ("Draw Calls", f"~ {stats['draws']}"), ("Particules", f"~ {stats['emitters']} émetteurs"),
-            ("Textures", "1024² / 512² (animées)"), ("Compatibilité", "Roblox (R6 / R15)")]
+            ("Textures", "10 × ≤1024² (peintes)"), ("Compatibilité", "Roblox (R6 / R15)")]
     for i, (k, v) in enumerate(info):
         r, c = divmod(i, 3)
         S.text(1166 + c * 122, 932 + r * 32, k, 11, "SemiBold")

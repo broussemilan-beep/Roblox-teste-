@@ -18,6 +18,7 @@ import numpy as np
 from PIL import Image
 
 from . import noise as N
+from . import strokes as ST
 
 # ---------------------------------------------------------------- rampes ----
 # (position, (r, g, b)) en sRGB 0..1. Lue de gauche (froid) à droite (chaud).
@@ -281,19 +282,161 @@ def spark_sprite(cell=256) -> np.ndarray:
     return to_rgba8(gradient_map(0.4 + 0.6 * inten, FIRE_RAMP), inten)
 
 
+# ------------------------------------------------- peinture (strokes) --------
+def blur(x: np.ndarray, r: int, wrap_x=True) -> np.ndarray:
+    """Flou boîte séparable (2 passes ~ gaussien), tuilable en X."""
+    for _ in range(2):
+        k = 2 * r + 1
+        xp = np.concatenate([x[:, -r:], x, x[:, :r]], axis=1) if wrap_x else np.pad(x, ((0, 0), (r, r)), mode="edge")
+        c = np.cumsum(np.pad(xp, ((0, 0), (1, 0))), axis=1)
+        x = (c[:, k:] - c[:, :-k]) / k
+        yp = np.pad(x, ((r, r), (0, 0)), mode="edge")
+        c = np.cumsum(np.pad(yp, ((1, 0), (0, 0))), axis=0)
+        x = (c[k:, :] - c[:-k, :]) / k
+    return x
+
+
+def painted_strip(width=1024, height=256, seed=1, tongues=70, darks=30, core=(0.11, 0.045),
+                  body=0.32, length=(90, 320), thick=(9, 30), hot=1.0) -> np.ndarray:
+    """Bande de feu PEINTE (L1/L2) : cœur chaud + langues de flamme balayées + épines d'encre.
+
+    Lignes = V (0 = bord d'attaque chaud), colonnes = U (le long de l'arc, tuilable).
+    Les flammes partent vers l'arrière du coup (-U) et s'évasent vers l'extérieur (+V).
+    """
+    rng = np.random.default_rng(seed)
+    h, w = height, width
+    cv = ST.Canvas(h, w, wrap_x=True)
+    v = (np.arange(h) / (h - 1))[:, None] * np.ones((1, w))
+    # 1) corps : masse continue, bord extérieur ondulé
+    edge = body + 0.08 * (N.fbm(1, w, 1, 9, seed, 3)[0] - 0.5)[None, :]
+    base_a = _hard(edge - v, 1.5 / h)
+    cv.A[:] = base_a
+    cv.HEAT[:] = (0.5 + 0.38 * np.clip(1 - v / body, 0, 1) ** 1.5) * hot
+    # 2) langues chaudes, presque parallèles à l'arc (elles « traînent » derrière la lame)
+    specs = sorted(((rng.uniform(0.02, 0.4), rng.uniform(0, w)) for _ in range(tongues)), key=lambda t: -t[0])
+    for v0, u0 in specs:
+        L = rng.uniform(*length) * (1.25 - v0)
+        W = rng.uniform(*thick) * (1.15 - v0)
+        heat_c = hot * (1.0 - 0.55 * v0 / 0.4)
+        pts, wd = ST.tongue(rng, (u0, v0 * h), L, W, direction=(-1, rng.uniform(0.02, 0.14)),
+                            flare=(0, 1), curl=rng.uniform(0.04, 0.22), hook=rng.uniform(0.05, 0.25))
+        cv.stroke(pts, wd, heat=(heat_c, heat_c * 0.5))
+    # 3) langues d'encre sombre entre les flammes (dans la moitié extérieure)
+    for _ in range(darks):
+        v0 = rng.uniform(0.18, 0.5)
+        pts, wd = ST.tongue(rng, (rng.uniform(0, w), v0 * h), rng.uniform(70, 260), rng.uniform(4, 12),
+                            direction=(-1, rng.uniform(0.04, 0.2)), flare=(0, 1), curl=rng.uniform(0.05, 0.3),
+                            hook=rng.uniform(0.1, 0.3))
+        cv.stroke(pts, wd, heat=(0.1, 0.0), dark=True)
+    # 4) cœur : bande blanche ondulée d'épaisseur variable + filets de lumière
+    cy = core[0] + 0.03 * (N.fbm(1, w, 1, 6, seed + 3, 3)[0] - 0.5)[None, :]
+    cw = core[1] * (0.55 + 0.9 * N.fbm(1, w, 1, 11, seed + 4, 3)[0])[None, :]
+    core_a = _hard(cw - np.abs(v - cy), 1.2 / h)
+    halo = _hard(cw * 1.9 - np.abs(v - cy), 1.2 / h)          # palier jaune autour du blanc
+    cv.HEAT = np.maximum(cv.HEAT, np.maximum(core_a * hot, halo * 0.84 * hot))
+    cv.A = np.maximum(cv.A, halo); cv.DARK *= (1 - halo)
+    for _ in range(tongues // 3 if core[1] > 0.02 else 0):   # filets de lumière : seulement s'il y a un cœur
+        pts, wd = ST.tongue(rng, (rng.uniform(0, w), rng.uniform(0.04, 0.24) * h), rng.uniform(90, 320),
+                            rng.uniform(2, 5), direction=(-1, rng.uniform(0.0, 0.08)), flare=(0, 1),
+                            curl=rng.uniform(0.02, 0.1), hook=0.05)
+        cv.stroke(pts, wd, heat=(hot, 0.88 * hot))
+    a = cv.A * N.smoothstep(0.0, 0.015, v)
+    heat = posterize(np.clip(cv.HEAT, 0, 1), 5, 0.1)
+    rgb = gradient_map(heat, FIRE_RAMP)
+    dk = cv.DARK[..., None]
+    rgb = rgb * (1 - dk) + gradient_map(0.12 + 0.3 * (1 - v), DARK_RAMP) * dk
+    rgb = ink(rgb, a, max(2, h // 110))
+    return to_rgba8(rgb, a)
+
+
+def dark_painted_strip(width=1024, height=256, seed=23) -> np.ndarray:
+    """L4 : encre sombre PEINTE — grandes langues noires balayées, liseré cramoisi (pas de dents de scie)."""
+    rng = np.random.default_rng(seed)
+    h, w = height, width
+    cv = ST.Canvas(h, w, wrap_x=True)
+    v = (np.arange(h) / (h - 1))[:, None] * np.ones((1, w))
+    edge = 0.16 + 0.06 * (N.fbm(1, w, 1, 7, seed, 3)[0] - 0.5)[None, :]
+    cv.A[:] = _hard(edge - v, 1.5 / h)
+    for _ in range(34):
+        v0 = rng.uniform(0.04, 0.3)
+        pts, wd = ST.tongue(rng, (rng.uniform(0, w), v0 * h), rng.uniform(120, 420), rng.uniform(8, 26) * (1.2 - v0),
+                            direction=(-1, rng.uniform(0.03, 0.18)), flare=(0, 1), curl=rng.uniform(0.08, 0.35),
+                            hook=rng.uniform(0.1, 0.35))
+        cv.stroke(pts, wd, heat=(0.0, 0.0))
+    a = cv.A * N.smoothstep(0.0, 0.02, v)
+    rim = np.clip(a - erode(a, 3), 0, 1)                  # liseré cramoisi (lumière du feu sur l'encre)
+    rgb = gradient_map(np.full_like(a, 0.1), DARK_RAMP)
+    rgb = rgb * (1 - rim[..., None]) + np.array([0.55, 0.05, 0.01]) * rim[..., None]
+    return to_rgba8(rgb, a * 0.97)
+
+
+def tongue_atlas(cell=256, grid=4, seed=81) -> np.ndarray:
+    """Éclats de flamme (L6) : 16 langues courbes variées -> flipbook 4x4 joué en Random."""
+    rng = np.random.default_rng(seed)
+    frames = []
+    for k in range(grid * grid):
+        cv = ST.Canvas(cell, cell)
+        ang = rng.uniform(0, 2 * np.pi)
+        d = np.array([np.cos(ang), np.sin(ang)])
+        f = np.array([-d[1], d[0]]) * rng.choice([-1, 1])
+        L = cell * rng.uniform(0.75, 0.92)
+        start = np.array([cell / 2, cell / 2]) - d * L * 0.5 - f * L * 0.15
+        pts, wd = ST.tongue(rng, start, L, cell * rng.uniform(0.09, 0.15), direction=d, flare=f,
+                            curl=rng.uniform(0.15, 0.45), hook=rng.uniform(0.15, 0.5))
+        cv.stroke(pts, wd, heat=(0.92, 0.45))
+        if rng.random() < 0.6:   # petite branche secondaire
+            i = rng.integers(8, 24)
+            p2, w2 = ST.tongue(rng, pts[i], L * 0.45, wd[i] * 0.6, direction=d + f * 0.6, flare=f,
+                               curl=0.3, hook=0.3)
+            cv.stroke(p2, w2, heat=(0.8, 0.4))
+        if rng.random() < 0.5:   # épine sombre en travers
+            j = rng.integers(10, 30)
+            p3, w3 = ST.tongue(rng, pts[j], L * 0.35, wd[j] * 0.35, direction=d, flare=-f, curl=0.2, hook=0.2)
+            cv.stroke(p3, w3, heat=(0.1, 0), dark=True)
+        rgb = gradient_map(posterize(cv.HEAT, 4, 0.1), FIRE_RAMP)
+        rgb = rgb * (1 - cv.DARK[..., None]) + np.array(INK) * cv.DARK[..., None]
+        frames.append(to_rgba8(ink(rgb, cv.A, 3, False), cv.A))
+    return flipbook(frames, grid)
+
+
+def smoke_strip(width=1024, height=256, seed=95) -> np.ndarray:
+    """Traînées de fumée en volutes (L5) : longs traits fins, flous, gris clair. Tuilable en U."""
+    rng = np.random.default_rng(seed)
+    cv = ST.Canvas(height, width, wrap_x=True)
+    for _ in range(46):
+        v0 = rng.uniform(0.15, 0.85) * height
+        pts, wd = ST.tongue(rng, (rng.uniform(0, width), v0), rng.uniform(180, 700), rng.uniform(2, 10),
+                            direction=(-1, rng.uniform(-0.08, 0.08)), flare=(0, rng.choice([-1, 1])),
+                            curl=rng.uniform(0.02, 0.12), hook=0.05)
+        cv.stroke(pts, wd, heat=(rng.uniform(0.6, 1.0), 0.3), opacity=rng.uniform(0.35, 0.9))
+    a = blur(cv.A, 3) * 0.75
+    v = (np.arange(height) / (height - 1))[:, None]
+    a *= np.sin(np.pi * v) ** 0.8
+    rgb = gradient_map(blur(cv.HEAT, 2), SMOKE_RAMP)
+    return to_rgba8(rgb, a)
+
+
 # ------------------------------------------------------------- pack ---------
 def build_all(out_dir: str, seed: int = 11, strip_params: StripParams | None = None) -> dict:
     """Génère toutes les textures du pack. Renvoie {nom: chemin}."""
     sp = strip_params or StripParams(seed=seed, tear=0.9, body=0.5)
     paths = {}
-    paths["TX_Slash_Strip"] = save_png(f"{out_dir}/TX_Slash_Strip.png", slash_strip(sp))
-    flow = StripParams(seed=seed + 100, core_pos=0.1, core_width=0.045, tear=0.9,
-                       streak_cells=(22, 4), warp=0.14, body=0.35)
-    paths["TX_Flow_Strip"] = save_png(f"{out_dir}/TX_Flow_Strip.png", slash_strip(flow))
-    paths["TX_Dark_Strip"] = save_png(f"{out_dir}/TX_Dark_Strip.png", dark_strip(seed=seed + 12))
+    # L1 : cœur large et chaud, flammes denses. L2 : moins de cœur, plus de langues et d'encre.
+    paths["TX_Slash_Strip"] = save_png(f"{out_dir}/TX_Slash_Strip.png",
+                                       painted_strip(seed=seed, tongues=34, darks=12, core=(0.15, 0.12), body=0.48,
+                                                     length=(160, 460), thick=(18, 46)))
+    paths["TX_Flow_Strip"] = save_png(f"{out_dir}/TX_Flow_Strip.png",
+                                      painted_strip(seed=seed + 100, tongues=30, darks=14, core=(0.08, 0.0),
+                                                    body=0.42, length=(160, 460), thick=(16, 40), hot=0.9))
+    # sous-couche de MASSE : matière continue, sans cœur ni trou, qui soude les couches entre elles
+    paths["TX_Mass_Strip"] = save_png(f"{out_dir}/TX_Mass_Strip.png",
+                                      painted_strip(seed=seed + 200, tongues=24, darks=6, core=(0.1, 0.0),
+                                                    body=0.62, length=(200, 520), thick=(22, 52), hot=0.86))
+    paths["TX_Dark_Strip"] = save_png(f"{out_dir}/TX_Dark_Strip.png", dark_painted_strip(seed=seed + 12))
     paths["TX_Decal_Fiber"] = save_png(f"{out_dir}/TX_Decal_Fiber.png", fiber_strip(seed=seed + 20))
     paths["TX_Fire_Main"] = save_png(f"{out_dir}/TX_Fire_Main_4x4.png", flipbook(fire_burst_frames(seed=seed + 30), 4))
     paths["TX_Smoke"] = save_png(f"{out_dir}/TX_Smoke_4x4.png", flipbook(smoke_frames(seed=seed + 42), 4))
-    paths["TX_Ember"] = save_png(f"{out_dir}/TX_Ember_2x2.png", flipbook(ember_frames(seed=seed + 56), 2))
+    paths["TX_Ember"] = save_png(f"{out_dir}/TX_Ember_4x4.png", tongue_atlas(seed=seed + 56))
+    paths["TX_Smoke_Strip"] = save_png(f"{out_dir}/TX_Smoke_Strip.png", smoke_strip(seed=seed + 64))
     paths["TX_Spark"] = save_png(f"{out_dir}/TX_Spark.png", spark_sprite())
     return paths

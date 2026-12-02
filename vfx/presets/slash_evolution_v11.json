@@ -19,10 +19,10 @@
    "layer": "L1_Main",
    "texture": "TX_Slash_Strip",
    "export_as": "Mesh_Main",
-   "strength": 1.6,
+   "strength": 1.0,
    "params": {
     "radius": 5.6,
-    "width": 6.88,
+    "width": 6.4,
     "angle_start": 125,
     "angle_end": 350,
     "segments": 120,
@@ -36,7 +36,42 @@
     "wobble": 0.02,
     "seed": 1
    },
-   "mode": "INK"
+   "mode": "INK",
+   "core_boost": 2.0,
+   "offset": [
+    0,
+    0,
+    0.25
+   ]
+  },
+  {
+   "name": "Mass",
+   "layer": "L2_Fire",
+   "texture": "TX_Mass_Strip",
+   "export_as": "Mesh_Flow",
+   "mode": "INK",
+   "strength": 1.0,
+   "offset": [
+    0,
+    0,
+    -0.9
+   ],
+   "params": {
+    "radius": 5.199999999999999,
+    "width": 8.0,
+    "angle_start": 125,
+    "angle_end": 350,
+    "segments": 120,
+    "rings": 7,
+    "spiral": 0.36,
+    "lift": 0.8,
+    "cup": 0.25,
+    "tail": 0.12,
+    "head_power": 1.05,
+    "u_tiles": 2.0,
+    "wobble": 0.02,
+    "seed": 21
+   }
   },
   {
    "name": "Flow",
@@ -45,33 +80,33 @@
    "export_as": "Mesh_Flow",
    "strength": 1.05,
    "bundle": {
-    "count": 4,
+    "count": 3,
     "seed": 3,
     "radius": [
-     4.6,
-     8.0
+     5.0,
+     6.8
     ],
     "width": [
-     2.4,
-     4.2
+     4.0,
+     5.6
     ],
     "angle_start": [
-     110,
-     150
+     117,
+     137
     ],
     "angle_end": [
-     290,
-     350
+     310,
+     345
     ],
     "lift_jitter": [
-     -0.6,
-     0.9
+     -0.2,
+     0.3
     ],
     "z": [
-     -0.5,
-     0.9
+     -0.7,
+     -0.1
     ],
-    "tilt": 6
+    "tilt": 3
    },
    "params": {
     "segments": 96,
@@ -83,7 +118,8 @@
     "head_power": 1.1,
     "wobble": 0.05
    },
-   "mode": "INK"
+   "mode": "INK",
+   "core_boost": 0
   },
   {
    "name": "Fiber_A",
@@ -252,7 +288,7 @@
    "mode": "ALPHA",
    "strength": 0.5,
    "bundle": {
-    "count": 5,
+    "count": 3,
     "seed": 17,
     "radius": [
      4.8,
@@ -290,16 +326,132 @@
     "head_power": 1.2,
     "wobble": 0.05
    }
+  },
+  {
+   "name": "Smoke_Left",
+   "layer": "L5_Smoke",
+   "texture": "TX_Smoke_Strip",
+   "mode": "ALPHA",
+   "strength": 0.9,
+   "tint": [
+    1.0,
+    0.9,
+    0.86
+   ],
+   "offset": [
+    0,
+    0,
+    0.5
+   ],
+   "rot": [
+    70,
+    0,
+    0
+   ],
+   "params": {
+    "radius": 5.6,
+    "width": 2.6,
+    "angle_start": 100,
+    "angle_end": 260,
+    "segments": 64,
+    "rings": 3,
+    "spiral": 0.1,
+    "lift": 0.0,
+    "cup": 0.0,
+    "tail": 0.25,
+    "head_power": 0.8,
+    "u_tiles": 1.0,
+    "seed": 7
+   }
+  },
+  {
+   "name": "Smoke_Right",
+   "layer": "L5_Smoke",
+   "texture": "TX_Smoke_Strip",
+   "mode": "ALPHA",
+   "strength": 0.9,
+   "tint": [
+    1.0,
+    0.9,
+    0.86
+   ],
+   "offset": [
+    0,
+    0,
+    0.0
+   ],
+   "rot": [
+    -60,
+    15,
+    0
+   ],
+   "params": {
+    "radius": 6.2,
+    "width": 2.4,
+    "angle_start": -80,
+    "angle_end": 80,
+    "segments": 64,
+    "rings": 3,
+    "spiral": 0.1,
+    "lift": 0.0,
+    "cup": 0.0,
+    "tail": 0.25,
+    "head_power": 0.8,
+    "u_tiles": 1.0,
+    "seed": 7
+   }
+  },
+  {
+   "name": "Smoke_Back",
+   "layer": "L5_Smoke",
+   "texture": "TX_Smoke_Strip",
+   "mode": "ALPHA",
+   "strength": 0.9,
+   "tint": [
+    1.0,
+    0.9,
+    0.86
+   ],
+   "offset": [
+    0,
+    0,
+    -0.8
+   ],
+   "rot": [
+    10,
+    -5,
+    30
+   ],
+   "params": {
+    "radius": 9.5,
+    "width": 3.0,
+    "angle_start": 40,
+    "angle_end": 170,
+    "segments": 64,
+    "rings": 3,
+    "spiral": 0.1,
+    "lift": 0.0,
+    "cup": 0.0,
+    "tail": 0.25,
+    "head_power": 0.8,
+    "u_tiles": 1.0,
+    "seed": 7
+   }
   }
  ],
  "sprites": {
-  "embers": 26,
+  "embers": 46,
   "sparks": 6,
-  "smoke": 10,
-  "ember_strength": 1.0,
+  "smoke": 4,
+  "ember_strength": 1.2,
   "spark_strength": 1.6,
   "smoke_strength": 0.3,
-  "ember_mode": "INK"
+  "ember_mode": "INK",
+  "ember_size": [
+   0.5,
+   1.7
+  ],
+  "ember_grid": 4
  },
  "stage": {
   "tile_size": 2.0,
@@ -309,7 +461,7 @@
    0.01
   ],
   "fog_density": 0.0,
-  "fill_energy": 450,
+  "fill_energy": 260,
   "avatar_yaw": 0,
   "sword_dir": [
    0.86,
@@ -324,9 +476,15 @@
   "glare": [
    [
     "FOG_GLOW",
-    -0.8,
-    7,
-    1.15
+    -0.75,
+    8,
+    1.05
+   ],
+   [
+    "STREAKS",
+    -0.93,
+    6,
+    1.6
    ]
   ]
  },
@@ -461,5 +619,17 @@
    ],
    "lens": 30
   }
+ },
+ "lights": {
+  "count": 6,
+  "energy": 600,
+  "color": [
+   1.0,
+   0.36,
+   0.08
+  ],
+  "radius": 1.5,
+  "across": 0.35,
+  "z": 1.0
  }
 }

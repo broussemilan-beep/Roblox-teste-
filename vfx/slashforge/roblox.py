@@ -65,7 +65,7 @@ def to_luau(v, ind=0) -> str:
 LAYER_ZOFFSET = {"L3_Fiber": 0.5, "L2_Fire": 1.0, "L1_Main": 2.0, "L4_Dark": 3.0}  # sombre DEVANT le feu
 LAYER_SPEED = {"L1_Main": 0.6, "L2_Fire": 1.1, "L3_Fiber": 1.6, "L4_Dark": 0.4}
 
-TEXTURES = ["TX_Slash_Strip", "TX_Flow_Strip", "TX_Dark_Strip", "TX_Decal_Fiber",
+TEXTURES = ["TX_Slash_Strip", "TX_Mass_Strip", "TX_Flow_Strip", "TX_Dark_Strip", "TX_Decal_Fiber", "TX_Smoke_Strip",
             "TX_Fire_Main", "TX_Smoke", "TX_Ember", "TX_Spark"]
 MESHES = ["Mesh_Main", "Mesh_Flow", "Mesh_Dark"]
 
@@ -75,7 +75,7 @@ def default_emitters(main_params) -> dict:
     return {
         "Embers": {"texture": "TX_Ember", "along": [0.15, 0.35, 0.55, 0.75, 0.9], "across": 0.9,
                    "bursts": [{"at": 0.26, "count": 3}, {"at": 0.34, "count": 5}, {"at": 0.5, "count": 2}],
-                   "props": {"FlipbookLayout": E + "ParticleFlipbookLayout.Grid2x2",
+                   "props": {"FlipbookLayout": E + "ParticleFlipbookLayout.Grid4x4",
                              "FlipbookMode": E + "ParticleFlipbookMode.Random",
                              "Lifetime": [0.35, 0.8], "Speed": [10, 22], "SpreadAngle": [70, 70],
                              "Acceleration": [0, 3, 0], "Drag": 2.5,
@@ -150,6 +150,9 @@ def build_config(preset: dict, arcs: list, meshes_info: dict, assets: dict, hrp_
         "beams": beams,
         "meshes": meshes,
         "emitters": default_emitters(arcs[0]["params"]),
+        # lumières de feu le long de la lame principale (PointLight animées par le glow de L1)
+        "lights": {"count": preset.get("lights", {}).get("count", 0), "across": 0.35, "range": 14,
+                   "brightness": 2.2, "color": preset.get("lights", {}).get("color", [1, 0.36, 0.08])},
         "assets": all_assets,
     }
 
