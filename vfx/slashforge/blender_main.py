@@ -30,6 +30,8 @@ def main():
     B.build_stage(preset["stage"])
     rig = B.build_r6({**preset["stage"], "seed": preset.get("seed", 1)})
     anim = R6.slash_combo()
+    if job.get("anim_json"):                 # aperçu d'une animation quelconque (mocap) au lieu du combo
+        anim = R6.animation_from_json(json.load(open(job["anim_json"])))
     variants = preset.get("variants", {})
     vfx = B.SlashVFX(preset, job["textures"], variants.get("Big"), "Big").build()
     instances = {"Big": vfx}
@@ -68,6 +70,15 @@ def main():
                 if n != "Big":
                     inst.set_time(-10.0)
         B.pose_r6(rig, anim.sample(T))
+        if shot.get("gt_kp"):     # vérité terrain 2D des 37 points (banc du pipeline de suivi R6)
+            from bpy_extras.object_utils import world_to_camera_view
+            kw = R6.keypoints_world(R6.fk(anim.sample(T), R6.cf(0, 3, 0)))
+            rw, rh = shot.get("res", [w, h])
+            uv = []
+            for p in kw:
+                c = world_to_camera_view(sc, cam, B.r2b(p))
+                uv.append([round(c.x * rw, 3), round((1 - c.y) * rh, 3), round(c.z, 3)])
+            manifest.setdefault("keypoints", {})[shot["name"]] = {"T": T, "W": rw, "H": rh, "uvz": uv}
         for inst in instances.values():
             inst.face_camera(cam)
         no_char = shot.get("no_character", False)

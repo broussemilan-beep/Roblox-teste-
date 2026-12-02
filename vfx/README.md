@@ -68,6 +68,31 @@ Dans la place de test :
 - **G** : gros slash seul ;
 - **R** : ralenti.
 
+## Pipeline de suivi R6 (Drive `gemini_r6`) : intégration et banc Blender
+
+Le pipeline de suivi de pose R6 du Drive (`suivre.py`, `caler3d.py`, modèles `r6_det` / `r6_pose`) est branché sur SlashForge **sans modifier les fichiers du Drive** : les copies servent à l'exécution, rien n'est réécrit là-bas.
+
+**1. Pont mocap.** Une vidéo de référence devient une animation Roblox.
+```
+python suivre.py  --video ref.mp4 --det-onnx r6_det.onnx --pose-onnx r6_pose.onnx --out-json suivi.json
+python caler3d.py --in-json suivi.json --out-json poses3d_r6.json
+python3 vfx/tools/mocap.py poses3d_r6.json --name MonCoup --preview
+```
+- `r6.from_caler3d` convertit chaque rotation de `caler3d` (repère du Torso, Euler Y·X·Z pour le cou, X·Z·Y pour les membres) en `Motor6D.Transform` **exact** : `Rc0ᵀ · E · Rc0`. C'est vérifié par les tests au 1e-9 près.
+- La racine est remise droite : la verticale est estimée par le haut moyen du torse sur le clip, puis orientée selon le regard du torse à la première image.
+- Un lissage léger (`--nettoyer`) enlève la gigue des détections 2D sans écraser les coups secs.
+
+**2. Banc Blender** (`vfx/tools/banc_blender.py`). Les rendus du combo ont une vérité terrain exacte : 37 points projetés par la vraie caméra. Le banc mesure :
+- le détecteur et le modèle de pose, en chaîne complète et en oracle (boîte vraie fournie) ;
+- les mêmes images **avec et sans VFX**, ce qui chiffre directement le principal point faible du pipeline (VFX et auras devant le perso) ;
+- l'aller-retour complet rendu → 2D → `caler3d` → animation, comparé aux angles vrais ;
+- un contrôle sur la 2D exacte.
+```
+python3 vfx/build.py --banc --out vfx/out_banc
+python -I vfx/tools/banc_blender.py --drive-dir <copie locale de gemini_r6> --renders vfx/out_banc/renders
+```
+Résultats dans `vfx/out/banc/banc_blender.md`.
+
 ## Brancher dans Roblox (5 étapes)
 1. Ouvre `V11_SlashEvolution_TestPlace.rbxlx`, ou lance `rojo build vfx.project.json -o test.rbxlx`.
 2. Importe les 10 PNG de `vfx/out/textures/` (Asset Manager > Bulk Import) et copie leurs ids.

@@ -147,5 +147,32 @@ check("miroir : sens inversé", mp["angle_start"] == 55 and mp["angle_end"] == -
 V = G.apply_variant(PRESET, PRESET["variants"]["ChildA"])
 check("variante : couches filtrées", all(a["layer"] in PRESET["variants"]["ChildA"]["layers"] for a in V["arcs"]))
 
+# --- pont pipeline de suivi R6 (caler3d) -> animation ---
+rng = np.random.default_rng(3)
+PIV = {"Neck": (0, 1, 0), "Left Shoulder": (-1, 0.5, 0), "Right Shoulder": (1, 0.5, 0), "Left Hip": (-1, -1, 0), "Right Hip": (1, -1, 0)}
+CHILD = {"Neck": ("Head", (0, 1.5, 0)), "Left Shoulder": ("Left Arm", (-1.5, 0, 0)), "Right Shoulder": ("Right Arm", (1.5, 0, 0)),
+         "Left Hip": ("Left Leg", (-0.5, -2, 0)), "Right Hip": ("Right Leg", (0.5, -2, 0))}
+Mcv = np.diag([1.0, -1.0, -1.0])
+frames3d = []
+for i in range(6):
+    ang = {j: list(rng.uniform(-0.8, 0.8, 3)) for j in R6.CALER_JOINTS}
+    frames3d.append({"frame": i, "root_R_cam": Mcv.tolist(), "root_t_cam": [0, 0, 10 + i * 0.1], "joint_angles_rad": ang})
+P3 = {"fps": 30, "tracks": {"1": {"num_frames": 6, "frames": frames3d}}}
+AM = R6.from_caler3d(P3, upright=False)
+check("pont : 1 clé par image", len(AM.keys) == 6)
+check("pont : racine neutre à la 1re image", np.allclose(AM.keys[0].transforms["RootJoint"], np.eye(4), atol=1e-9))
+for k, f in zip(AM.keys, frames3d):
+    Wd = R6.fk(k.transforms, R6.cf(0, 3, 0))
+    for j in R6.CALER_JOINTS:     # position du centre de la partie : formule caler3d (pivot + E·offset) == FK moteur
+        part, rest = CHILD[j]
+        E = R6.caler_joint_matrix(j, f["joint_angles_rad"][j])
+        move = np.array([0, 0, -0.1 * f["frame"]])            # la racine avance (t_cam z croît -> -Z Roblox)
+        exp = np.array([0, 3, 0]) + move + np.array(PIV[j]) + E @ (np.array(rest) - np.array(PIV[j]))
+        check(f"pont : {j} exact", np.allclose(Wd[part][:3, 3], exp, atol=1e-9))
+check("pont : translation relative", np.allclose(AM.keys[5].transforms["RootJoint"][:3, 3] @ AM.keys[5].transforms["RootJoint"][:3, 3], 0.25, atol=1e-6))
+J = R6.animation_to_json(AM, 30); A2 = R6.animation_from_json(json.loads(json.dumps(J)))
+check("anim JSON aller-retour", all(np.allclose(A2.sample(t)[j], AM.sample(t)[j], atol=1e-9) for t in (0, 0.05, 0.1) for j in R6.ORDER))
+check("37 points clés", len(R6.KEYPOINTS_37) == 37 and R6.KEYPOINTS_37[26][0] == "Right Arm Bottom")
+
 print(f"{ok} réussis, {ko} échecs")
 sys.exit(1 if ko else 0)

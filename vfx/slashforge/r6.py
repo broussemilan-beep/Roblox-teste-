@@ -128,6 +128,7 @@ class Key:
     pose: dict                    # {"RS": (rx, ry, rz), "Root": (rx, ry, rz, tx, ty, tz), ...}
     ease: str = "inout"           # easing du segment qui ARRIVE à cette clé
     marker: str | None = None     # KeyframeMarker (déclencheur de VFX)
+    transforms: dict | None = None  # Motor6D.Transform déjà calculés (mocap) : prioritaires sur `pose`
 
 
 @dataclass
@@ -143,6 +144,8 @@ class Animation:
         return self.keys[-1].t
 
     def _tf(self, key: Key, joint_short: str):
+        if key.transforms is not None:
+            return key.transforms.get(SHORT[joint_short], np.eye(4))
         v = key.pose.get(joint_short, (0, 0, 0))
         j = SHORT[joint_short]
         return transform_for(j, *v[:3], t=tuple(v[3:6]) if len(v) > 3 else (0, 0, 0))
@@ -270,3 +273,116 @@ COMBO_VFX = [
     ("Slash2", "ChildB", 0.10),
     ("BigSlash", "Big", 0.10),
 ]
+
+
+# ======================================================================================
+# Pont avec le pipeline de suivi R6 (Drive : gemini_r6 — suivre.py / caler3d.py)
+# ======================================================================================
+# Schéma canonique à 37 points clés (identique à caler3d.py : pavé parent + position locale, studs)
+KEYPOINTS_37 = [
+    ("Neck", "Torso", (0, 1, 0)), ("Left Shoulder", "Torso", (-1, 0.5, 0)), ("Right Shoulder", "Torso", (1, 0.5, 0)),
+    ("Left Hip", "Torso", (-1, -1, 0)), ("Right Hip", "Torso", (1, -1, 0)), ("Head Top", "Head", (0, 0.625, 0)),
+    ("Torso Center", "Torso", (0, 0, 0)), ("Head Center", "Head", (0, 0, 0)), ("Left Arm Center", "Left Arm", (0, 0, 0)),
+    ("Right Arm Center", "Right Arm", (0, 0, 0)), ("Left Leg Center", "Left Leg", (0, 0, 0)),
+    ("Right Leg Center", "Right Leg", (0, 0, 0)), ("Torso Bottom", "Torso", (0, -1, 0)),
+    ("Torso Front", "Torso", (0, 0, -0.5)), ("Torso Back", "Torso", (0, 0, 0.5)), ("Torso Left", "Torso", (-1, 0, 0)),
+    ("Torso Right", "Torso", (1, 0, 0)), ("Head Front", "Head", (0, 0, -0.625)), ("Head Back", "Head", (0, 0, 0.625)),
+    ("Head Left", "Head", (-0.625, 0, 0)), ("Head Right", "Head", (0.625, 0, 0)),
+] + [(f"{limb} {end}", limb, loc) for limb in ("Left Arm", "Right Arm", "Left Leg", "Right Leg")
+     for end, loc in (("Top", (0, 1, 0)), ("Bottom", (0, -1, 0)), ("Front", (0, 0, -0.5)), ("Back", (0, 0, 0.5)))]
+CALER_JOINTS = ["Neck", "Left Shoulder", "Right Shoulder", "Left Hip", "Right Hip"]
+
+
+def keypoints_world(world: dict) -> np.ndarray:
+    """37 points clés (repère monde Roblox) à partir des CFrames des parties (sortie de fk)."""
+    return np.array([(world[p] @ np.array([*loc, 1.0]))[:3] for _, p, loc in KEYPOINTS_37])
+
+
+def _rx(a):
+    return angles(math.degrees(a), 0, 0)
+
+
+def _ry(a):
+    return angles(0, math.degrees(a), 0)
+
+
+def _rz(a):
+    return angles(0, 0, math.degrees(a))
+
+
+def caler_joint_matrix(joint: str, ang_rad) -> np.ndarray:
+    """Rotation d'une rotule telle que caler3d la définit (repère du Torso) : cou Y·X·Z, membres X·Z·Y."""
+    rx, ry, rz = ang_rad
+    if joint == "Neck":
+        return _ry(ry) @ _rx(rx) @ _rz(rz)
+    return _rx(rx) @ _rz(rz) @ _ry(ry)
+
+
+def transform_from_matrix(joint: str, R: np.ndarray, t=(0.0, 0.0, 0.0)) -> np.ndarray:
+    """Comme transform_for, mais à partir d'une matrice de rotation (repère de Part0)."""
+    Rc0 = JOINTS[joint][2][:3, :3]
+    m = np.eye(4)
+    m[:3, :3] = Rc0.T @ R @ Rc0
+    m[:3, 3] = Rc0.T @ np.asarray(t, float)
+    return m
+
+
+def _yaw_frame(fwd: np.ndarray) -> np.ndarray:
+    """Repère « HumanoidRootPart » : Y monde, regard = direction horizontale fwd (-Z local)."""
+    f = np.array([fwd[0], 0.0, fwd[2]])
+    if np.linalg.norm(f) < 1e-6:
+        f = np.array([0.0, 0.0, -1.0])
+    f /= np.linalg.norm(f)
+    z = -f; y = np.array([0.0, 1.0, 0.0]); x = np.cross(y, z)
+    return np.stack([x, y, z], axis=1)
+
+
+def from_caler3d(poses3d: dict, track: str | None = None, name: str = "Mocap_R6", upright: bool = True,
+                 keep_translation: bool = True, fps_out: int | None = None) -> Animation:
+    """poses3d_r6.json (caler3d) -> Animation R6 (Motor6D.Transform exacts, prête pour l'export).
+
+    - rotules : la rotation caler3d (repère du Torso) devient Transform = Rc0ᵀ · E · Rc0 ;
+    - racine : caméra OpenCV (x droite, y bas, z avant) -> monde « Roblox » ; si `upright`, on
+      redresse la verticale avec le « haut » moyen du torse sur le clip (caméra souvent penchée) ;
+      le HumanoidRootPart regarde là où regarde le torse à la 1re image, la translation est relative.
+    """
+    tracks = poses3d["tracks"]
+    tid = track or max(tracks, key=lambda k: tracks[k]["num_frames"])
+    frames = tracks[tid]["frames"]
+    fps = float(poses3d.get("fps", 30.0))
+    M = np.diag([1.0, -1.0, -1.0])                                  # caméra OpenCV -> repère Roblox
+    Rw = [M @ np.array(f["root_R_cam"]) for f in frames]
+    tw = [M @ np.array(f["root_t_cam"]) for f in frames]
+    G = np.eye(3)
+    if upright:                                                      # aligne le haut moyen du torse sur +Y
+        up = np.mean([R[:, 1] for R in Rw], axis=0); up /= np.linalg.norm(up)
+        v = np.cross(up, [0, 1, 0]); s = np.linalg.norm(v); c = float(np.dot(up, [0, 1, 0]))
+        if s > 1e-8:
+            K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+            G = np.eye(3) + K + K @ K * ((1 - c) / (s * s))
+    Rw = [G @ R for R in Rw]; tw = [G @ t for t in tw]
+    H = _yaw_frame(Rw[0] @ np.array([0, 0, -1.0]))                  # orientation du HumanoidRootPart
+    f0 = frames[0]["frame"]
+    keys = []
+    for f, R, t in zip(frames, Rw, tw):
+        tr = {"RootJoint": transform_from_matrix("RootJoint", H.T @ R,
+                                                 H.T @ (t - tw[0]) if keep_translation else (0, 0, 0))}
+        for j in CALER_JOINTS:
+            tr[j] = transform_from_matrix(j, caler_joint_matrix(j, f["joint_angles_rad"][j]))
+        keys.append(Key((f["frame"] - f0) / fps, {}, "linear", transforms=tr))
+    return Animation(name, keys, fps=fps_out or int(round(min(fps, 60))), meta={"source": "caler3d", "track": tid})
+
+
+def animation_to_json(anim: Animation, fps: int | None = None) -> dict:
+    """Animation cuite (Transforms 4x4 par image) : format d'échange avec Blender / outils."""
+    fps = fps or anim.fps
+    n = int(round(anim.length * fps)) + 1
+    return {"name": anim.name, "fps": fps, "length": anim.length, "markers": anim.markers(),
+            "frames": [{"t": i / fps, "transforms": {j: m.tolist() for j, m in anim.sample(i / fps).items()}}
+                       for i in range(n)]}
+
+
+def animation_from_json(d: dict) -> Animation:
+    keys = [Key(f["t"], {}, "linear", transforms={j: np.array(m) for j, m in f["transforms"].items()})
+            for f in d["frames"]]
+    return Animation(d["name"], keys, fps=d.get("fps", 30))

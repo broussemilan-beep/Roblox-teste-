@@ -4,3 +4,5 @@ __pycache__/
 vfx/out/renders/*
 !vfx/out/renders/meshes/
 vfx/out/*.blend
+vfx/out_banc/
+vfx/out/mocap/*/renders/

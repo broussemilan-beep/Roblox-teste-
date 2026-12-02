@@ -82,6 +82,10 @@ def main():
     ap.add_argument("--only", nargs="*", help="noms de rendus à faire (ex. hero view_top)")
     ap.add_argument("--assets", help="JSON {TX_Slash_Strip: 'rbxassetid://123', ...}")
     ap.add_argument("--skip-render", action="store_true", help="réutilise les rendus existants")
+    ap.add_argument("--banc", action="store_true",
+                    help="rend le banc du pipeline de suivi R6 (combo avec / sans VFX + vérité terrain 37 points)")
+    ap.add_argument("--banc-fps", type=int, default=15)
+    ap.add_argument("--anim-json", help="aperçu GIF d'une animation R6 cuite (ex. sortie de tools/mocap.py), sans VFX")
     ap.add_argument("--recompose", action="store_true", help="avec --only : refait aussi le pack et la planche")
     ap.add_argument("--no-anim", action="store_true", help="ne pas rendre l'aperçu animé (GIF)")
     ap.add_argument("--fps", type=int, default=24)
@@ -100,6 +104,20 @@ def main():
     if not a.skip_render:
         print("[2/4] Blender : scène, rendus, export meshes…", flush=True)
         sl = shots(a.quick)
+        if a.anim_json:
+            from slashforge import r6 as R6
+            A = R6.animation_from_json(json.load(open(a.anim_json)))
+            n = int(A.length * 24) + 1
+            sl = [dict(name=f"anim_{i:03d}", camera="bench", combo_t=i / 24, only=[], res=[480, 270], samples=8)
+                  for i in range(n)]
+            a.only = [x["name"] for x in sl]; a.no_anim = True; a.recompose = False
+        if a.banc:
+            from slashforge import r6 as R6
+            n = int(R6.slash_combo().length * a.banc_fps) + 1
+            sl = [dict(name=f"banc_{mode}_{i:03d}", camera="bench", combo_t=i / a.banc_fps, gt_kp=True,
+                       only=None if mode == "vfx" else [], res=[640, 360], samples=10 if not a.quick else 6)
+                  for mode in ("vfx", "sansvfx") for i in range(n)]
+            a.only = [x["name"] for x in sl]; a.no_anim = True
         anim = []
         if not a.no_anim and not a.only:
             from slashforge import r6 as R6
@@ -110,6 +128,7 @@ def main():
         if a.only:
             sl = [s for s in sl if s["name"] in a.only]
         job = dict(preset=a.preset, textures=tex, out=renders, shots=sl, export_meshes=not a.only,
+                   anim_json=a.anim_json,
                    save_blend=not a.only and not a.quick, res=[640, 360], samples=24)
         os.makedirs(renders, exist_ok=True)
         jp = os.path.join(renders, "job.json"); json.dump(job, open(jp, "w"), indent=1)
@@ -121,6 +140,13 @@ def main():
                 print("      " + line[13:])
         if r.returncode != 0 or "Traceback" in r.stderr + r.stdout:
             print(r.stdout[-3000:], r.stderr[-3000:]); sys.exit("Échec Blender")
+        if a.anim_json:                       # aperçu mocap : GIF direct
+            from PIL import Image
+            man = json.load(open(manifest_path))
+            ims = [Image.open(man["shots"][k]).convert("RGB") for k in sorted(man["shots"]) if k.startswith("anim_")]
+            gif = os.path.join(out, os.path.splitext(os.path.basename(a.anim_json))[0] + "_preview.gif")
+            ims[0].save(gif, save_all=True, append_images=ims[1:], duration=int(1000 / 24), loop=0)
+            print(f"      {gif}"); return
         if a.only and not a.recompose:
             print(f"OK ({time.time() - t0:.0f}s)"); return
     manifest = json.load(open(manifest_path))
