@@ -43,7 +43,7 @@ def find_blender():
     sys.exit("Blender introuvable : installe Blender 4.5 LTS ou définis BLENDER=/chemin/vers/blender")
 
 
-COMBO_STILLS = (0.36, 0.74, 1.15, 1.44, 1.78)   # slash A, slash B, armé, gros slash, follow-through
+COMBO_STILLS = (0.28, 0.63, 1.05, 1.30, 1.55)   # slash A, slash B, armé, gros slash, follow-through
 
 
 def shots(quick: bool):
@@ -181,6 +181,15 @@ def main():
         slow = os.path.join(out, name + "_anim_x025.gif")   # ralenti x0.25 pour lire les 5 phases
         ims[0].save(slow, save_all=True, append_images=ims[1:], duration=int(4000 / a.fps), loop=0, optimize=True)
         print(f"      {os.path.relpath(gif, REPO)} ({len(frames)} images à {a.fps} i/s) + ralenti x0.25")
+        if shutil.which("ffmpeg"):           # vidéo H.264 lisible partout (téléphone, Discord, navigateur)
+            seq = os.path.join(renders, "anim_%03d.png")
+            for rate, suffix in ((a.fps, ""), (a.fps / 4, "_ralenti_x025")):
+                mp4 = os.path.join(out, f"V11_Combo_R6{suffix}.mp4")
+                subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(rate), "-i", seq, "-vf",
+                                "scale=1280:-2:flags=lanczos,fps=24,tpad=stop_mode=clone:stop_duration=0.5",
+                                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart", mp4],
+                               check=False)
+                print(f"      {os.path.relpath(mp4, REPO)}")
     print(f"      {os.path.relpath(sheet, REPO)}")
     print(f"Terminé en {time.time() - t0:.0f}s")
 

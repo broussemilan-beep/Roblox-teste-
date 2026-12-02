@@ -227,36 +227,40 @@ def slash_combo() -> Animation:
     (ease-out très sec), hitstop (clé tenue juste après l'impact), follow-through
     (le corps continue après la lame), puis retour en garde amorti.
     """
-    G = dict(Root=(0, -15, 0, 0, -0.25, 0), Neck=(0, 12, 0), RS=(35, 0, 18), LS=(18, 0, -14),
-             RH=(14, 0, 6), LH=(-16, 0, -6))
+    # Repères : Root (rx, ry, rz, tx, ty, tz) dans le repère du HumanoidRootPart.
+    #   rx < 0 = buste penché EN AVANT (dans le coup), tz < 0 = déplacement vers l'avant, ty < 0 = accroupi.
+    # Jambes (repère Torso) : rx > 0 = jambe vers l'avant, rx < 0 = jambe en arrière ; garde décalée.
+    G = dict(Root=(-4, -15, 0, 0, -0.35, 0), Neck=(4, 12, 0), RS=(35, 0, 18), LS=(18, 0, -14),
+             RH=(-14, 0, 6), LH=(18, 0, -6))
     K = [
         Key(0.00, G),
-        # --- slash 1 : horizontal droite -> gauche
-        Key(0.20, dict(Root=(0, 38, 0, 0, -0.35, 0), Neck=(0, -20, 0), RS=(75, 10, 80), LS=(35, 0, -35),
-                       RH=(20, 0, 10), LH=(-20, 0, -10)), "in"),
-        Key(0.30, dict(Root=(0, -42, 0, 0, -0.4, 0), Neck=(0, 25, 0), RS=(88, 0, -38), LS=(15, 0, -50),
-                       RH=(10, 0, 12), LH=(-25, 0, -12)), "snap", "Slash1"),
-        Key(0.40, dict(Root=(0, -48, 0, 0, -0.4, 0), Neck=(0, 28, 0), RS=(84, 0, -45), LS=(12, 0, -52),
-                       RH=(10, 0, 12), LH=(-25, 0, -12)), "linear"),
-        # --- slash 2 : montant gauche-bas -> droite-haut (revers)
-        Key(0.58, dict(Root=(-8, -55, 0, 0, -0.6, 0), Neck=(5, 30, 0), RS=(20, 0, -55), LS=(30, 0, -20),
-                       RH=(-5, 0, 14), LH=(-30, 0, -14)), "in"),
-        Key(0.68, dict(Root=(6, 30, 0, 0, -0.15, 0), Neck=(-10, -15, 0), RS=(165, 0, 35), LS=(40, 0, -40),
-                       RH=(25, 0, 8), LH=(-10, 0, -8)), "snap", "Slash2"),
-        Key(0.80, dict(Root=(5, 34, 0, 0, -0.15, 0), Neck=(-10, -18, 0), RS=(160, 0, 42), LS=(42, 0, -42),
-                       RH=(25, 0, 8), LH=(-10, 0, -8)), "linear"),
-        # --- gros slash : armé profond (accroupi, épaule loin derrière), puis coupe massive
-        Key(1.12, dict(Root=(12, 62, 0, 0, -1.05, 0.2), Neck=(-8, -38, 0), RS=(55, 20, 100), LS=(55, 0, -25),
-                       RH=(-30, 0, 24), LH=(40, 0, -22)), "inout"),
-        Key(1.22, dict(Root=(14, 66, 0, 0, -1.1, 0.25), Neck=(-8, -40, 0), RS=(58, 25, 108), LS=(58, 0, -25),
-                       RH=(-32, 0, 26), LH=(42, 0, -24)), "linear"),
-        Key(1.34, dict(Root=(16, -72, 0, 0, -0.95, -0.6), Neck=(-10, 40, 0), RS=(96, 0, -70), LS=(62, 0, -62),
-                       RH=(28, 0, 22), LH=(-38, 0, -18)), "snap", "BigSlash"),
-        Key(1.46, dict(Root=(18, -78, 0, 0, -1.0, -0.65), Neck=(-10, 44, 0), RS=(92, 0, -78), LS=(60, 0, -66),
-                       RH=(28, 0, 22), LH=(-38, 0, -18)), "linear"),   # hitstop : on tient
-        Key(1.80, dict(Root=(10, -88, 0, 0, -0.85, -0.5), Neck=(-6, 48, 0), RS=(62, 0, -92), LS=(40, 0, -55),
-                       RH=(24, 0, 18), LH=(-30, 0, -16)), "out"),      # follow-through
-        Key(2.40, G, "inout"),
+        # --- slash 1 : horizontal droite -> gauche, petit pas en avant
+        Key(0.16, dict(Root=(4, 40, 0, 0, -0.45, 0.15), Neck=(0, -22, 0), RS=(75, 10, 85), LS=(35, 0, -35),
+                       RH=(-18, 0, 10), LH=(22, 0, -10)), "in"),
+        Key(0.26, dict(Root=(-14, -44, 0, 0, -0.55, -0.55), Neck=(6, 26, 0), RS=(88, 0, -40), LS=(15, 0, -55),
+                       RH=(-28, 0, 12), LH=(32, 0, -8)), "snap", "Slash1"),
+        Key(0.36, dict(Root=(-12, -48, 0, 0, -0.55, -0.6), Neck=(6, 28, 0), RS=(84, 0, -46), LS=(12, 0, -55),
+                       RH=(-28, 0, 12), LH=(32, 0, -8)), "linear"),
+        # --- slash 2 : revers montant gauche-bas -> droite-haut, s'élève sur la jambe arrière
+        Key(0.50, dict(Root=(-16, -56, 0, 0, -0.85, -0.6), Neck=(10, 30, 0), RS=(20, 0, -60), LS=(30, 0, -20),
+                       RH=(-30, 0, 14), LH=(40, 0, -10)), "in"),
+        Key(0.60, dict(Root=(4, 32, 0, 0, -0.2, -1.1), Neck=(-10, -16, 0), RS=(165, 0, 38), LS=(40, 0, -42),
+                       RH=(-8, 0, 10), LH=(14, 0, -8)), "snap", "Slash2"),
+        Key(0.70, dict(Root=(4, 36, 0, 0, -0.2, -1.15), Neck=(-10, -18, 0), RS=(160, 0, 44), LS=(42, 0, -44),
+                       RH=(-8, 0, 10), LH=(14, 0, -8)), "linear"),
+        # --- gros slash : recul + armé profond (accroupi, poids sur la jambe arrière, épaule loin derrière)
+        Key(1.02, dict(Root=(8, 64, 0, 0, -1.15, -0.6), Neck=(-6, -40, 0), RS=(55, 20, 102), LS=(55, 0, -25),
+                       RH=(-38, 0, 22), LH=(42, 0, -20)), "inout"),
+        Key(1.12, dict(Root=(10, 68, 0, 0, -1.2, -0.5), Neck=(-6, -42, 0), RS=(58, 25, 110), LS=(58, 0, -25),
+                       RH=(-40, 0, 24), LH=(44, 0, -22)), "linear"),
+        # FENTE : le corps se jette en avant (tz), buste penché dans le coup (rx < 0), grand écart des jambes
+        Key(1.22, dict(Root=(-20, -74, 0, 0, -1.25, -2.6), Neck=(14, 42, 0), RS=(96, 0, -72), LS=(62, 0, -64),
+                       RH=(-50, 0, 18), LH=(55, 0, -16)), "snap", "BigSlash"),
+        Key(1.32, dict(Root=(-22, -80, 0, 0, -1.3, -2.75), Neck=(14, 46, 0), RS=(92, 0, -80), LS=(60, 0, -68),
+                       RH=(-50, 0, 18), LH=(55, 0, -16)), "linear"),   # hitstop : on tient
+        Key(1.62, dict(Root=(-12, -90, 0, 0, -1.05, -2.9), Neck=(8, 50, 0), RS=(62, 0, -94), LS=(40, 0, -55),
+                       RH=(-42, 0, 16), LH=(46, 0, -14)), "out"),      # follow-through
+        Key(2.25, dict(G, Root=(-4, -15, 0, 0, -0.35, -2.9)), "inout"),  # retour en garde, là où la fente l'a mené
     ]
     # Convention Roblox : ry > 0 sur le RootJoint/Neck tourne le perso vers SA GAUCHE.
     # La chorégraphie ci-dessus est écrite « ry > 0 = vers la droite » (plus lisible) : on inverse.

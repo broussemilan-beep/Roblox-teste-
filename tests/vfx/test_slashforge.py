@@ -126,7 +126,9 @@ A = R6.slash_combo()
 names = [m for _, m in A.markers()]
 check("combo : 3 marqueurs dans l'ordre", names == ["Slash1", "Slash2", "BigSlash"], names)
 check("combo : marqueurs avant l'impact", all(t < k.t for (t, _), k in zip(A.markers(), [k for k in A.keys if k.marker])))
-check("combo : commence et finit en garde", np.allclose(A.sample(0)["RootJoint"], A.sample(A.length)["RootJoint"]))
+check("combo : commence et finit en garde (rotations ; la fente l'a fait avancer)",
+      all(np.allclose(A.sample(0)[j][:3, :3], A.sample(A.length)[j][:3, :3]) for j in R6.ORDER))
+check("combo : la fente fait avancer le perso (-Z)", A.sample(A.length)["RootJoint"][:3, 3] @ [0, 0, 1] != 0)
 for k in A.keys[1:-1]:   # continuité de part et d'autre de chaque clé (pas de saut de pose)
     d = max(np.abs(A.sample(k.t - 1e-4)[j] - A.sample(k.t + 1e-4)[j]).max() for j in R6.ORDER)
     check(f"combo : continu à t={k.t}", d < 0.02, d)

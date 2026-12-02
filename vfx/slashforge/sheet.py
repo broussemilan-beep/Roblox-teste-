@@ -145,10 +145,10 @@ def compose(shots: dict, tex: dict, meshes: dict, stats: dict, title: str, out_p
         x0 = 836 + c * 233; y0 = 40 + r * 177
         S.image(sh(k), x0, y0, x0 + 222, y0 + 165, lab)
     # -- séquence
-    S.panel(6, 402, 960, 560, "Combo Animé R6", "(2 slashs enfants → gros slash · ~2.4s)")
-    seq = [("seq_1", "1 · Slash enfant A", "(0.30s)"), ("seq_2", "2 · Slash enfant B", "(0.68s)"),
-           ("seq_3", "3 · Armé", "(1.15s)"), ("seq_4", "4 · Gros Slash", "(1.34s)"),
-           ("seq_5", "5 · Follow-through", "(1.75s)")]
+    S.panel(6, 402, 960, 560, "Combo Animé R6", "(2 slashs enfants → gros slash · ~2.25s)")
+    seq = [("seq_1", "1 · Slash enfant A", "(0.26s)"), ("seq_2", "2 · Slash enfant B", "(0.60s)"),
+           ("seq_3", "3 · Armé + recul", "(1.05s)"), ("seq_4", "4 · Fente + Gros Slash", "(1.22s)"),
+           ("seq_5", "5 · Follow-through", "(1.55s)")]
     for i, (k, lab, sub) in enumerate(seq):
         x0 = 14 + i * 188
         S.image(sh(k), x0, 430, x0 + 172, 515, lab, sub)

@@ -467,7 +467,9 @@
    0.86,
    -0.32,
    -0.38
-  ]
+  ],
+  "key_energy": 600,
+  "rim_energy": 1200
  },
  "render": {
   "view_transform": "Standard",
@@ -621,16 +623,16 @@
   },
   "combo": {
    "loc": [
-    6.0,
-    -23.0,
-    11.0
+    5.0,
+    -17.0,
+    8.5
    ],
    "target": [
+    -0.5,
     -1.5,
-    0.0,
     2.6
    ],
-   "lens": 30
+   "lens": 26
   },
   "bench": {
    "loc": [
@@ -659,7 +661,9 @@
   "z": 1.0
  },
  "variants": {
-  "Big": {},
+  "Big": {
+   "speed": 1.25
+  },
   "ChildA": {
    "scale": 0.62,
    "location": [
@@ -672,7 +676,7 @@
     -4.0,
     -40.0
    ],
-   "speed": 1.4,
+   "speed": 2.0,
    "layers": [
     "L1_Main",
     "L2_Fire",
@@ -694,7 +698,7 @@
     -35.0,
     30.0
    ],
-   "speed": 1.4,
+   "speed": 2.0,
    "layers": [
     "L1_Main",
     "L2_Fire",
