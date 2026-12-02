@@ -1,0 +1,70 @@
+{
+  "modeles": {
+    "det": "models_onnx/r6_det_int8.onnx",
+    "pose": "models_onnx/r6_pose_int8.onnx"
+  },
+  "modes": {
+    "sansvfx": {
+      "det_rappel_iou50": 91.89,
+      "pck05_chaine": 8.91,
+      "pck10_chaine": 28.63,
+      "pck05_oracle": 13.37,
+      "pck10_oracle": 35.72,
+      "fp_par_image": 4.22,
+      "images": 37,
+      "3d_chaine": {
+        "median_deg": 83.54,
+        "p90_deg": 145.88,
+        "par_rotule_median": {
+          "Neck": 54.79,
+          "Left Shoulder": 98.85,
+          "Right Shoulder": 137.77,
+          "Left Hip": 71.59,
+          "Right Hip": 83.05
+        }
+      },
+      "3d_controle_2d_exacte": {
+        "median_deg": 1.04,
+        "p90_deg": 1.49,
+        "par_rotule_median": {
+          "Neck": 1.02,
+          "Left Shoulder": 1.19,
+          "Right Shoulder": 1.11,
+          "Left Hip": 0.94,
+          "Right Hip": 1.03
+        }
+      }
+    },
+    "vfx": {
+      "det_rappel_iou50": 40.54,
+      "pck05_chaine": 5.55,
+      "pck10_chaine": 17.82,
+      "pck05_oracle": 17.31,
+      "pck10_oracle": 43.1,
+      "fp_par_image": 5.27,
+      "images": 37,
+      "3d_chaine": {
+        "median_deg": 67.77,
+        "p90_deg": 155.0,
+        "par_rotule_median": {
+          "Neck": 52.83,
+          "Left Shoulder": 100.23,
+          "Right Shoulder": 138.34,
+          "Left Hip": 59.31,
+          "Right Hip": 56.69
+        }
+      },
+      "3d_controle_2d_exacte": {
+        "median_deg": 1.04,
+        "p90_deg": 1.49,
+        "par_rotule_median": {
+          "Neck": 1.02,
+          "Left Shoulder": 1.19,
+          "Right Shoulder": 1.11,
+          "Left Hip": 0.94,
+          "Right Hip": 1.03
+        }
+      }
+    }
+  }
+}
