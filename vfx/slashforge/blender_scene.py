@@ -383,6 +383,12 @@ def pose_r6(parts, transforms: dict, hrp_r=None):
 
 # ------------------------------------------------------------------- VFX ----
 
+# Vitesse d'écoulement de la matière le long de l'arc (répétitions de texture / s), vers la queue.
+# Mêmes valeurs que Beam.TextureSpeed côté Roblox (roblox.LAYER_SPEED).
+FLOW_SPEED = {"L1_Main": 0.6, "L2_Fire": 1.1, "L3_Fiber": 1.6, "L4_Dark": 0.4}
+BOIL_FPS = 12
+
+
 class SlashVFX:
     """Construit les 6 couches de la VFX à partir du preset et les pilote dans le temps."""
 
@@ -400,6 +406,8 @@ class SlashVFX:
         sc = self.variant.get("scale", 1.0)
         self.root.scale = (sc, sc, sc)
         self.layers: dict[str, list] = {k: [] for k in TL.LAYERS}  # couche -> [(obj, mat, base_scale)]
+        self.boil: dict[str, list] = {}           # matériau -> [image, image_b1, image_b2]
+        self.main_obj = None; self.main_params = None; self.head = None
         self.meshes: dict[str, list] = {}
 
     # -- arcs --
@@ -416,6 +424,12 @@ class SlashVFX:
         vfx_object_settings(o)
         o["tris"] = G.tri_count(params); o["arc"] = str(params.to_dict())
         self.layers[layer].append((o, mat, o.scale.copy()))
+        variants = [self.tex.get(tex_key + sfx) for sfx in ("", "_b1", "_b2")]
+        if all(variants):                              # bouillonnement « sur les deux » (anime)
+            self.boil[mat.name] = [load_image(v) for v in variants]
+        mat["flow"] = FLOW_SPEED.get(layer, 0.0)
+        if layer == "L1_Main" and self.main_obj is None:
+            self.main_obj, self.main_params = o, params
         return o
 
     def build(self):
@@ -430,7 +444,31 @@ class SlashVFX:
                 self.meshes.setdefault(spec["export_as"], []).append(o)
         self._sprites()
         self.fire_lights()
+        self._head_flare()
         return self
+
+    def _head_flare(self):
+        """Éclat lumineux qui suit la TÊTE du slash pendant le tracé (la lame « crache » de la lumière)."""
+        if self.main_obj is None or not self.tex.get("TX_Spark"):
+            return
+        mat = vfx_material(f"M_Head_{self.name}", self.tex["TX_Spark"], "ADD", 6.0, flip_cell=(1, 0))
+        self.head = self._billboard(f"HeadFlare_{self.name}", "L6_Embers", (0, 0, 0), 1.0, mat)
+        self.layers["L6_Embers"].pop()             # piloté à part (pas par la timeline des braises)
+        self.head_mat = mat
+
+    def _update_head(self, reveal, t_local):
+        if self.head is None:
+            return
+        on = 0.01 < reveal < 0.995
+        late = reveal >= 0.995 and t_local < 0.45   # petit éclat qui s'éteint juste après la fin du tracé
+        self.head.hide_render = not (on or late)
+        if self.head.hide_render:
+            return
+        p, _ = G.point_on_arc(self.main_params, min(reveal, 1.0), 0.18)
+        self.head.location = self.main_obj.matrix_local @ Vector(p)
+        pulse = 1.0 + 0.35 * math.sin(t_local * 70.0)
+        k = (4.0 if on else max(0.0, 4.0 * (1 - (t_local - 0.3) / 0.15))) * pulse
+        self.head.scale = (k, k, k)
 
     # -- sprites (embers, étincelles, fumée) en billboards face caméra --
     def _billboard(self, name, layer, loc, size, mat, rot_z=0.0):
@@ -502,8 +540,9 @@ class SlashVFX:
         """Oriente les billboards vers la caméra (en gardant leur rotation propre)."""
         bpy.context.view_layer.update()
         cam_loc = cam.matrix_world.translation
-        for layer in ("L5_Smoke", "L6_Embers"):
-            for o, _, _ in self.layers[layer]:
+        extra = [(self.head, None, None)] if getattr(self, "head", None) is not None else []
+        for layer in ("L5_Smoke", "L6_Embers", "_head"):
+            for o, _, _ in (extra if layer == "_head" else self.layers[layer]):
                 spin = o.get("spin")
                 if spin is None:
                     o["spin"] = spin = o.rotation_euler.y
@@ -518,6 +557,19 @@ class SlashVFX:
         """Temps GLOBAL du combo -> temps local de cette VFX (départ + vitesse propres)."""
         self.set_time((T - self.start) * self.speed, only, reveal_real=T - self.start)
 
+    def _alive(self, t_real: float):
+        """VIE de la matière : bouillonnement (variante de texture à 12 i/s) + écoulement vers la queue."""
+        k = int(max(0.0, t_real) * BOIL_FPS) % 3
+        for items in self.layers.values():
+            for o, mat, _ in items:
+                imgs = self.boil.get(mat.name)
+                if imgs:
+                    for n in mat.node_tree.nodes:
+                        if n.type == "TEX_IMAGE":
+                            n.image = imgs[k]
+                if mat.get("flow"):
+                    set_mat_inputs(mat, UOffset=mat["flow"] * max(0.0, t_real))
+
     REVEAL_LAG = {"L1_Main": 0.0, "L2_Fire": 0.02, "L3_Fiber": 0.035, "L4_Dark": 0.05}  # le sombre SUIT le feu
 
     def _curve_reveal(self, layer, t_real):
@@ -531,12 +583,18 @@ class SlashVFX:
 
     def set_time(self, t: float, only=None, reveal_real=None):
         """Applique l'état de la timeline (TL) à l'instant t (temps local de la VFX)."""
+        self._alive(reveal_real if reveal_real is not None else t)
         for layer, items in self.layers.items():
             st = TL.layer_state(layer, t)
             if reveal_real is not None:
                 cr = self._curve_reveal(layer, reveal_real)
                 if cr is not None:
                     st["reveal"] = cr
+                    st["glow"] = TL.glow_of(layer, t, cr, st["erode"])   # sinon : feu « éteint » = masse noire
+            if layer == "L1_Main":
+                self._update_head(st["reveal"], t)
+                if only is not None and "L1_Main" not in only and self.head is not None:
+                    self.head.hide_render = True
             vis = only is None or layer in only
             if layer == "L1_Main":
                 for o, s_, e in getattr(self, "lights", []):

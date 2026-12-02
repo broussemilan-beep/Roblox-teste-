@@ -175,7 +175,16 @@ local function buildBeamArc(anchor: BasePart, ps)
 		b.Parent = anchor
 		table.insert(items, { beam = b, seg = seg })
 	end
-	return { layer = spec.layer, items = items, atts = atts, spec = spec, arcCF = arcCF, segs = segs, S = S }
+	-- bouillonnement « sur les deux » : texture de base + variantes _b1/_b2 (si uploadées)
+	local boilTex = { asset(spec.texture) }
+	for _, sfx in { "_b1", "_b2" } do
+		local id = Config.assets[spec.texture .. sfx]
+		if id and id ~= "rbxassetid://0" then
+			table.insert(boilTex, id)
+		end
+	end
+	return { layer = spec.layer, items = items, atts = atts, spec = spec, arcCF = arcCF, segs = segs, S = S,
+		boilTex = boilTex, boilK = 1 }
 end
 
 local function buildMesh(anchor: BasePart, spec, pack: Instance?)
@@ -292,6 +301,53 @@ local function updateBeams(arc, st)
 	end
 end
 
+-- VIE de la matière : variante de texture à Config.boil.fps (12 i/s = « sur les deux » des anime)
+local function updateBoil(arc, tReal: number)
+	local n = #arc.boilTex
+	if n < 2 then
+		return
+	end
+	local k = math.floor(tReal * (Config.boil and Config.boil.fps or 12)) % n + 1
+	if k ~= arc.boilK then
+		arc.boilK = k
+		for _, it in arc.items do
+			it.beam.Texture = arc.boilTex[k]
+		end
+	end
+end
+
+-- Tête vivante : étincelles + lumière qui suivent la tête du tracé
+local function buildHead(anchor: BasePart, ps)
+	local a = Instance.new("Attachment")
+	a.Name = "HeadFlare"
+	a.Parent = anchor
+	local e = Instance.new("ParticleEmitter")
+	e.Enabled = false
+	e.Texture = asset("TX_Spark")
+	applyProps(e, Config.headFlare.props)
+	e.Parent = a
+	local l = Instance.new("PointLight")
+	l.Color = Color3.new(1, 0.55, 0.2)
+	l.Range = 10 * ps.S
+	l.Brightness = 0
+	l.Shadows = false
+	l.Parent = a
+	return { att = a, emitter = e, light = l, ps = ps }
+end
+
+local function updateHead(h, reveal: number)
+	if not h then
+		return
+	end
+	local on = reveal > 0.01 and reveal < 0.995
+	h.light.Brightness = if on then Config.headFlare.light else 0
+	if on then
+		local p = ArcMath.pointAt(h.ps.params, reveal, 0.18)
+		h.att.Position = h.ps.arcCF * (v3(p) * h.ps.S)
+		h.emitter:Emit(Config.headFlare.perFrame)
+	end
+end
+
 local function updateMesh(m, st, t)
 	local spec = m.spec
 	-- balayage : le mesh tourne de -sweep à 0 pendant le tracé (le « tracé » d'un mesh sans UV animées)
@@ -371,6 +427,7 @@ function Slash.Play(target, opts)
 		end
 	end
 	local emitters = buildEmitters(anchor, mainPS, variant)
+	local head = if Config.headFlare and variantAllows(variant, "L1_Main") then buildHead(anchor, mainPS) else nil
 	local lights = buildLights(anchor, mainPS)
 	local speed = (opts.speed or 1) * (variant.speed or 1)
 	local t0 = os.clock()
@@ -388,12 +445,17 @@ function Slash.Play(target, opts)
 			end
 		end
 		for _, arc in arcs do
+			updateBoil(arc, tReal)
 			local st = SlashTimeline.layerState(Config.layers[arc.layer], t, Config)
 			local cr = curveReveal(variant.revealCurve, arc.layer, tReal)
 			if cr then
 				st.reveal = cr -- la tête du slash suit la lame
+				st.glow = SlashTimeline.glowOf(Config.layers[arc.layer], t, cr, st.erode, Config) -- sinon feu éteint
 			end
 			updateBeams(arc, st)
+			if arc.layer == "L1_Main" and arc == arcs[1] then
+				updateHead(head, st.reveal)
+			end
 		end
 		updateLights(lights, SlashTimeline.layerState(Config.layers.L1_Main, t, Config))
 		for _, m in meshes do

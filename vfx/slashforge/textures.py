@@ -297,7 +297,7 @@ def blur(x: np.ndarray, r: int, wrap_x=True) -> np.ndarray:
 
 
 def painted_strip(width=1024, height=256, seed=1, tongues=70, darks=30, core=(0.11, 0.045),
-                  body=0.32, length=(90, 320), thick=(9, 30), hot=1.0) -> np.ndarray:
+                  body=0.32, length=(90, 320), thick=(9, 30), hot=1.0, boil: int = 0) -> np.ndarray:
     """Bande de feu PEINTE (L1/L2) : cœur chaud + langues de flamme balayées + épines d'encre.
 
     Lignes = V (0 = bord d'attaque chaud), colonnes = U (le long de l'arc, tuilable).
@@ -308,7 +308,8 @@ def painted_strip(width=1024, height=256, seed=1, tongues=70, darks=30, core=(0.
     cv = ST.Canvas(h, w, wrap_x=True)
     v = (np.arange(h) / (h - 1))[:, None] * np.ones((1, w))
     # 1) corps : masse continue, bord extérieur ondulé
-    edge = body + 0.08 * (N.fbm(1, w, 1, 9, seed, 3)[0] - 0.5)[None, :]
+    ph = 0.05 * boil                     # bouillonnement : les bords ondulent légèrement d'une variante à l'autre
+    edge = body + 0.08 * (N.fbm(1, w, 1, 9, seed, 3, offset=(0, ph))[0] - 0.5)[None, :]
     base_a = _hard(edge - v, 1.5 / h)
     cv.A[:] = base_a
     cv.HEAT[:] = (0.5 + 0.38 * np.clip(1 - v / body, 0, 1) ** 1.5) * hot
@@ -329,8 +330,8 @@ def painted_strip(width=1024, height=256, seed=1, tongues=70, darks=30, core=(0.
                             hook=rng.uniform(0.1, 0.3))
         cv.stroke(pts, wd, heat=(0.1, 0.0), dark=True)
     # 4) cœur : bande blanche ondulée d'épaisseur variable + filets de lumière
-    cy = core[0] + 0.03 * (N.fbm(1, w, 1, 6, seed + 3, 3)[0] - 0.5)[None, :]
-    cw = core[1] * (0.55 + 0.9 * N.fbm(1, w, 1, 11, seed + 4, 3)[0])[None, :]
+    cy = core[0] + 0.03 * (N.fbm(1, w, 1, 6, seed + 3, 3, offset=(0, ph))[0] - 0.5)[None, :]
+    cw = core[1] * (0.55 + 0.9 * N.fbm(1, w, 1, 11, seed + 4, 3, offset=(0, ph))[0])[None, :]
     core_a = _hard(cw - np.abs(v - cy), 1.2 / h)
     halo = _hard(cw * 1.9 - np.abs(v - cy), 1.2 / h)          # palier jaune autour du blanc
     cv.HEAT = np.maximum(cv.HEAT, np.maximum(core_a * hot, halo * 0.84 * hot))
@@ -349,13 +350,13 @@ def painted_strip(width=1024, height=256, seed=1, tongues=70, darks=30, core=(0.
     return to_rgba8(rgb, a)
 
 
-def dark_painted_strip(width=1024, height=256, seed=23) -> np.ndarray:
+def dark_painted_strip(width=1024, height=256, seed=23, boil: int = 0) -> np.ndarray:
     """L4 : encre sombre PEINTE — grandes langues noires balayées, liseré cramoisi (pas de dents de scie)."""
     rng = np.random.default_rng(seed)
     h, w = height, width
     cv = ST.Canvas(h, w, wrap_x=True)
     v = (np.arange(h) / (h - 1))[:, None] * np.ones((1, w))
-    edge = 0.16 + 0.06 * (N.fbm(1, w, 1, 7, seed, 3)[0] - 0.5)[None, :]
+    edge = 0.16 + 0.06 * (N.fbm(1, w, 1, 7, seed, 3, offset=(0, 0.05 * boil))[0] - 0.5)[None, :]
     cv.A[:] = _hard(edge - v, 1.5 / h)
     for _ in range(34):
         v0 = rng.uniform(0.04, 0.3)
@@ -417,22 +418,38 @@ def smoke_strip(width=1024, height=256, seed=95) -> np.ndarray:
 
 
 # ------------------------------------------------------------- pack ---------
+BOIL_VARIANTS = 3          # 1 dessin + 2 variantes, jouées « sur les deux » (12 i/s) en boucle
+BOIL_TEXTURES = ("TX_Slash_Strip", "TX_Mass_Strip", "TX_Flow_Strip", "TX_Dark_Strip")
+
+
+def _with_boil(k, fn, *args, **kw):
+    ST.BOIL["k"] = k
+    try:
+        return fn(*args, boil=k, **kw)
+    finally:
+        ST.BOIL["k"] = 0
+
+
 def build_all(out_dir: str, seed: int = 11, strip_params: StripParams | None = None) -> dict:
     """Génère toutes les textures du pack. Renvoie {nom: chemin}."""
     sp = strip_params or StripParams(seed=seed, tear=0.9, body=0.5)
     paths = {}
-    # L1 : cœur large et chaud, flammes denses. L2 : moins de cœur, plus de langues et d'encre.
-    paths["TX_Slash_Strip"] = save_png(f"{out_dir}/TX_Slash_Strip.png",
-                                       painted_strip(seed=seed, tongues=34, darks=12, core=(0.15, 0.12), body=0.48,
-                                                     length=(160, 460), thick=(18, 46)))
-    paths["TX_Flow_Strip"] = save_png(f"{out_dir}/TX_Flow_Strip.png",
-                                      painted_strip(seed=seed + 100, tongues=30, darks=14, core=(0.08, 0.0),
-                                                    body=0.42, length=(160, 460), thick=(16, 40), hot=0.9))
-    # sous-couche de MASSE : matière continue, sans cœur ni trou, qui soude les couches entre elles
-    paths["TX_Mass_Strip"] = save_png(f"{out_dir}/TX_Mass_Strip.png",
-                                      painted_strip(seed=seed + 200, tongues=24, darks=6, core=(0.1, 0.0),
-                                                    body=0.62, length=(200, 520), thick=(22, 52), hot=0.86))
-    paths["TX_Dark_Strip"] = save_png(f"{out_dir}/TX_Dark_Strip.png", dark_painted_strip(seed=seed + 12))
+    # Bandes peintes, chacune en BOIL_VARIANTS états de bouillonnement : NOM.png, NOM_b1.png, NOM_b2.png
+    #   L1 : cœur large et chaud, flammes denses ; L2 : moins de cœur, plus de langues et d'encre ;
+    #   masse : matière continue qui soude les couches ; sombre : encre peinte.
+    recipes = {
+        "TX_Slash_Strip": (painted_strip, dict(seed=seed, tongues=34, darks=12, core=(0.15, 0.12), body=0.48,
+                                               length=(160, 460), thick=(18, 46))),
+        "TX_Flow_Strip": (painted_strip, dict(seed=seed + 100, tongues=30, darks=14, core=(0.08, 0.0), body=0.42,
+                                              length=(160, 460), thick=(16, 40), hot=0.9)),
+        "TX_Mass_Strip": (painted_strip, dict(seed=seed + 200, tongues=24, darks=6, core=(0.1, 0.0), body=0.62,
+                                              length=(200, 520), thick=(22, 52), hot=0.86)),
+        "TX_Dark_Strip": (dark_painted_strip, dict(seed=seed + 12)),
+    }
+    for name, (fn, kw) in recipes.items():
+        for k in range(BOIL_VARIANTS):
+            key = name if k == 0 else f"{name}_b{k}"
+            paths[key] = save_png(f"{out_dir}/{key}.png", _with_boil(k, fn, **kw))
     paths["TX_Decal_Fiber"] = save_png(f"{out_dir}/TX_Decal_Fiber.png", fiber_strip(seed=seed + 20))
     paths["TX_Fire_Main"] = save_png(f"{out_dir}/TX_Fire_Main_4x4.png", flipbook(fire_burst_frames(seed=seed + 30), 4))
     paths["TX_Smoke"] = save_png(f"{out_dir}/TX_Smoke_4x4.png", flipbook(smoke_frames(seed=seed + 42), 4))

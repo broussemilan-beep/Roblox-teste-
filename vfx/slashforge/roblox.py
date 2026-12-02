@@ -66,7 +66,9 @@ def to_luau(v, ind=0) -> str:
 LAYER_ZOFFSET = {"L3_Fiber": 0.5, "L2_Fire": 1.0, "L1_Main": 2.0, "L4_Dark": 3.0}  # sombre DEVANT le feu
 LAYER_SPEED = {"L1_Main": 0.6, "L2_Fire": 1.1, "L3_Fiber": 1.6, "L4_Dark": 0.4}
 
+BOILED = ["TX_Slash_Strip", "TX_Mass_Strip", "TX_Flow_Strip", "TX_Dark_Strip"]
 TEXTURES = ["TX_Slash_Strip", "TX_Mass_Strip", "TX_Flow_Strip", "TX_Dark_Strip", "TX_Decal_Fiber", "TX_Smoke_Strip",
+            *[f"{t}_b{k}" for t in BOILED for k in (1, 2)],
             "TX_Fire_Main", "TX_Smoke", "TX_Ember", "TX_Spark"]
 MESHES = ["Mesh_Main", "Mesh_Flow", "Mesh_Dark"]
 
@@ -157,6 +159,11 @@ def build_config(preset: dict, arcs: list, meshes_info: dict, assets: dict, hrp_
                    "brightness": 2.2, "color": preset.get("lights", {}).get("color", [1, 0.36, 0.08])},
         "assets": all_assets,
         "variants": build_variants(preset, hrp_height),
+        "boil": {"fps": 12, "variants": 3},
+        "headFlare": {"light": 4, "perFrame": 2,
+                      "props": {"Lifetime": [0.12, 0.28], "Speed": [3, 9], "SpreadAngle": [180, 180],
+                                "Size": [[0, 1.6], [1, 0]], "Transparency": [[0, 0], [1, 1]], "Drag": 4,
+                                "LightEmission": 1, "LightInfluence": 0, "Brightness": 3, "ZOffset": 3}},
         "combo": {"animation": R6.slash_combo().name,
                   "steps": [{"marker": m, "variant": v} for m, v, _ in R6.COMBO_VFX]},
         "r6": r6_rig_data(),

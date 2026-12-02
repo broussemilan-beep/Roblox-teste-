@@ -63,6 +63,11 @@ class Canvas:
         self.DARK[sl] = D * (1 - a) + (1.0 if dark else 0.0) * a
 
 
+# Bouillonnement « sur les deux » (anime) : BOIL["k"] > 0 -> chaque langue est légèrement déplacée/déformée,
+# de façon déterministe, en gardant la même silhouette d'ensemble (variantes 1, 2… d'un même dessin).
+BOIL = {"k": 0, "amp": 1.0}
+
+
 def tongue(rng, base_xy, length, width, direction=(-1.0, 0.0), flare=(0.0, 1.0), curl=0.35, hook=0.25, n=None):
     """Points + épaisseurs d'une langue de flamme.
 
@@ -72,6 +77,12 @@ def tongue(rng, base_xy, length, width, direction=(-1.0, 0.0), flare=(0.0, 1.0),
     d = np.array(direction, float); d /= np.linalg.norm(d)
     f = np.array(flare, float); f /= np.linalg.norm(f)
     p0 = np.array(base_xy, float)
+    if BOIL["k"]:
+        a = BOIL["amp"]
+        jr = np.random.default_rng(abs(hash((round(float(p0[0]), 1), round(float(p0[1]), 1), BOIL["k"]))) % 2 ** 32)
+        p0 = p0 + jr.normal(0, 3.0 * a, 2)
+        length *= 1 + jr.normal(0, 0.07 * a); width *= 1 + jr.normal(0, 0.10 * a)
+        curl += jr.normal(0, 0.03 * a); hook += jr.normal(0, 0.05 * a)
     sgn = rng.choice([-1, 1])
     p1 = p0 + d * length * 0.35 + f * length * curl * 0.5
     p2 = p0 + d * length * 0.7 + f * length * curl

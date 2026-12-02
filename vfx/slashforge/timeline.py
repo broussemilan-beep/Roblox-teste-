@@ -73,9 +73,14 @@ def layer_state(layer: str, t: float) -> dict:
     ts = t if t < HITSTOP[0] else (HITSTOP[0] if t < HITSTOP[1] else t - (HITSTOP[1] - HITSTOP[0]))
     scale = s0 + (s1 - s0) * ease_out_cubic(_norm(ts, L["draw"][0], L["erode"][1]))
     # glow : suit le tracé, petit flash à l'impact, retombe avec l'érosion (pas de néon permanent)
-    flash = math.exp(-((t - FLASH[0]) / FLASH[1]) ** 2) * 0.35
-    glow = L["glow"] * (min(1.0, reveal * 1.5) + flash) * (1 - erode * 0.7)
+    glow = glow_of(layer, t, reveal, erode)
     return dict(reveal=reveal, erode=erode, glow=glow, scale=scale, tail=tail, thin=thin)
+
+
+def glow_of(layer: str, t: float, reveal: float, erode: float) -> float:
+    """Émission : suit l'AVANCÉE RÉELLE du tracé (à recalculer si le tracé est piloté par le sabre)."""
+    flash = math.exp(-((t - FLASH[0]) / FLASH[1]) ** 2) * 0.35
+    return LAYERS[layer]["glow"] * (min(1.0, reveal * 1.5) + flash) * (1 - erode * 0.7)
 
 
 def snapshot(t: float) -> dict:

@@ -230,5 +230,23 @@ for t in np.arange(0, 1.0, 1 / 48):
 jumps = np.max(np.abs(np.diff(cov)))
 check("naissance/mort progressives (couverture : saut max < 25 %/image à 48 i/s)", jumps < 0.25, jumps)
 
+# --- VIE des VFX : bouillonnement, écoulement, tête ---
+cfg3 = RX.build_config(PRESET, arcs, {}, {})
+check("config : variantes de bouillonnement déclarées", all(f"{t}_b{k}" in cfg3["assets"] for t in RX.BOILED for k in (1, 2)))
+check("config : bouillonnement 12 i/s", cfg3["boil"]["fps"] == 12)
+check("config : tête vivante", cfg3["headFlare"]["perFrame"] >= 1)
+check("écoulement : chaque couche de bande défile", all(b["textureSpeed"] > 0 for b in cfg3["beams"] if b["layer"] in ("L1_Main", "L2_Fire")))
+with tempfile.TemporaryDirectory() as d:
+    from PIL import Image
+    from slashforge import textures as TXM
+    a0 = np.asarray(Image.fromarray(TXM.painted_strip(width=256, height=64, seed=4, tongues=10, darks=4)))[..., 3] > 128
+    ST_ = TXM.ST
+    ST_.BOIL["k"] = 1
+    a1 = np.asarray(Image.fromarray(TXM.painted_strip(width=256, height=64, seed=4, tongues=10, darks=4, boil=1)))[..., 3] > 128
+    ST_.BOIL["k"] = 0
+    inter = (a0 & a1).sum() / max((a0 | a1).sum(), 1)
+    check("bouillonnement : même silhouette (IoU > 0,7) mais dessin différent", 0.7 < inter < 0.995, round(float(inter), 3))
+check("glow suit l'avancée réelle (pas de feu éteint)", TL.glow_of("L1_Main", 0.0, 1.0, 0.0) > 0.9 and TL.glow_of("L1_Main", 0.0, 0.0, 0.0) < 0.1)
+
 print(f"{ok} réussis, {ko} échecs")
 sys.exit(1 if ko else 0)
