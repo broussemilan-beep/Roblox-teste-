@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""SlashForge : de zéro à un Asset Pack VFX Roblox complet, en une commande.
+
+    python3 vfx/build.py                       # tout : textures, rendus, planche, pack Roblox
+    python3 vfx/build.py --quick               # rendus basse déf (itérer sur le look en ~1 min)
+    python3 vfx/build.py --only hero           # un seul rendu (itération rapide)
+    python3 vfx/build.py --assets vfx/assets.json   # branche tes rbxassetid:// dans Config.luau
+
+Étapes :
+ 1. textures procédurales (numpy) ............ vfx/out/textures/*.png
+ 2. scène Blender (meshes, matériaux, rendus) . vfx/out/renders/*.png + meshes/*.obj|fbx + .blend
+ 3. planche de présentation .................. vfx/out/V11_SlashEvolution_sheet.png
+ 4. pack Roblox .............................. src/VFX/SlashEvolution/Config.luau, vfx/out/*.rbxmx, *.rbxlx
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+
+from slashforge import roblox as RX  # noqa: E402
+from slashforge import sheet as SH  # noqa: E402
+from slashforge import textures as T  # noqa: E402
+from slashforge import timeline as TL  # noqa: E402
+
+LUAU_DIR = os.path.join(REPO, "src", "VFX", "SlashEvolution")
+DEMO_DIR = os.path.join(REPO, "src", "VFX", "Demo")
+
+
+def find_blender():
+    for c in (os.environ.get("BLENDER"), shutil.which("blender"),
+              "/opt/blender/blender-4.5.17-linux-x64/blender"):
+        if c and os.path.exists(c):
+            return c
+    sys.exit("Blender introuvable : installe Blender 4.5 LTS ou définis BLENDER=/chemin/vers/blender")
+
+
+def shots(quick: bool):
+    th = [480, 270] if quick else [640, 360]
+    ts = 12 if quick else 24
+    hero = dict(res=[960, 540] if quick else [1920, 1080], samples=24 if quick else 96)
+    L = lambda n, only, **kw: dict(name=n, camera="hero", t=0.42, only=only, no_character=True,  # noqa: E731
+                                   res=th, samples=ts, **kw)
+    out = [dict(name="hero", camera="hero", t=0.42, **hero)]
+    for k in ("front", "back", "left", "right", "top", "bottom"):
+        out.append(dict(name=f"view_{k}", camera=k, t=0.42, res=th, samples=ts, no_floor=(k == "bottom")))
+    for i, t in enumerate((0.07, 0.15, 0.25, 0.40, 0.70)):
+        out.append(dict(name=f"seq_{i + 1}", camera="seq", t=t, res=th, samples=ts))
+    out += [L("layer_L1", ["L1_Main"]), L("layer_L2", ["L2_Fire"]), L("layer_L3", ["L3_Fiber"]),
+            L("layer_L4", ["L4_Dark"], world=[0.20, 0.17, 0.16], no_floor=True),
+            L("layer_L5", ["L5_Smoke"]), L("layer_L6", ["L6_Embers"]), L("layer_all", None)]
+    out += [L("sil_main", ["L1_Main"], no_floor=True, no_glare=True),
+            L("sil_mid", ["L1_Main", "L2_Fire", "L3_Fiber"], no_floor=True, no_glare=True),
+            L("sil_all", None, no_floor=True, no_glare=True)]
+    for m in ("Mesh_Main", "Mesh_Flow", "Mesh_Dark"):
+        out.append(dict(name=f"mesh_{m}", camera="mesh", t=0.42, no_character=True, no_floor=True,
+                        world=[0.45, 0.45, 0.47], transparent=True, mesh_view=dict(mesh=m, kind="clay"),
+                        res=[360, 560], samples=ts))
+    out.append(dict(name="mesh_wire", camera="mesh", t=0.42, no_character=True, no_floor=True,
+                    world=[0.0, 0.0, 0.0], mesh_view=dict(mesh="ALL", kind="wire"), res=[360, 560], samples=ts))
+    out.append(dict(name="ingame", camera="ingame", t=0.42, dummy=True, res=[720, 360] if not quick else th, samples=ts))
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--preset", default=os.path.join(HERE, "presets", "slash_evolution_v11.json"))
+    ap.add_argument("--out", default=os.path.join(HERE, "out"))
+    ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--only", nargs="*", help="noms de rendus à faire (ex. hero view_top)")
+    ap.add_argument("--assets", help="JSON {TX_Slash_Strip: 'rbxassetid://123', ...}")
+    ap.add_argument("--skip-render", action="store_true", help="réutilise les rendus existants")
+    a = ap.parse_args()
+    preset = json.load(open(a.preset))
+    out = a.out; os.makedirs(out, exist_ok=True)
+    t0 = time.time()
+
+    print("[1/4] textures procédurales…", flush=True)
+    tex = T.build_all(os.path.join(out, "textures"), seed=preset.get("seed", 11) + 4)
+    for k, v in tex.items():
+        print(f"      {k:<16} {os.path.relpath(v, REPO)}")
+
+    renders = os.path.join(out, "renders")
+    manifest_path = os.path.join(renders, "manifest.json")
+    if not a.skip_render:
+        print("[2/4] Blender : scène, rendus, export meshes…", flush=True)
+        sl = shots(a.quick)
+        if a.only:
+            sl = [s for s in sl if s["name"] in a.only]
+        job = dict(preset=a.preset, textures=tex, out=renders, shots=sl, export_meshes=not a.only,
+                   save_blend=not a.only and not a.quick, res=[640, 360], samples=24)
+        os.makedirs(renders, exist_ok=True)
+        jp = os.path.join(renders, "job.json"); json.dump(job, open(jp, "w"), indent=1)
+        r = subprocess.run([find_blender(), "-b", "--factory-startup", "-P",
+                            os.path.join(HERE, "slashforge", "blender_main.py"), "--", jp],
+                           capture_output=True, text=True)
+        for line in r.stdout.splitlines():
+            if line.startswith("[slashforge]"):
+                print("      " + line[13:])
+        if r.returncode != 0 or "Traceback" in r.stderr + r.stdout:
+            print(r.stdout[-3000:], r.stderr[-3000:]); sys.exit("Échec Blender")
+        if a.only:
+            print(f"OK ({time.time() - t0:.0f}s)"); return
+    manifest = json.load(open(manifest_path))
+
+    print("[3/4] pack Roblox…", flush=True)
+    from slashforge.geometry import expand_arcs  # noqa: E402
+    arcs = expand_arcs(preset)
+    assets = json.load(open(a.assets)) if a.assets else {}
+    cfg = RX.build_config(preset, arcs, manifest.get("meshes", {}), assets)
+    RX.write_config_luau(cfg, os.path.join(LUAU_DIR, "Config.luau"))
+    name = preset["name"]
+    RX.write_rbxmx(name, LUAU_DIR, os.path.join(out, name + ".rbxmx"))
+    RX.write_test_place(name, LUAU_DIR, DEMO_DIR, os.path.join(out, name + "_TestPlace.rbxlx"))
+    beams = sum(b["segments"] for b in cfg["beams"])
+    tris = sum(m.get("tris", 0) for m in manifest.get("meshes", {}).values())
+    print(f"      {len(cfg['beams'])} arcs -> {beams} Beams, {len(cfg['emitters'])} émetteurs, meshes {tris} tris")
+
+    print("[4/4] planche de présentation…", flush=True)
+    stats = dict(duration=TL.DURATION, tris=tris, draws=len(arcs) + len(cfg["emitters"]) // 2,
+                 emitters=len(cfg["emitters"]))
+    sheet = SH.compose(manifest["shots"], tex, manifest.get("meshes", {}), stats,
+                       "V11 – Slash Evolution", os.path.join(out, name + "_sheet.png"))
+    shutil.copy(manifest["shots"]["hero"], os.path.join(out, name + "_hero.png"))
+    print(f"      {os.path.relpath(sheet, REPO)}")
+    print(f"Terminé en {time.time() - t0:.0f}s")
+
+
+if __name__ == "__main__":
+    main()

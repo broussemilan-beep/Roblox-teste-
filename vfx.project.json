@@ -1,0 +1,24 @@
+{
+  "name": "V11_SlashEvolution_Test",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "VFX": {
+        "$className": "Folder",
+        "V11_SlashEvolution": { "$path": "src/VFX/SlashEvolution" }
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "SlashStage": { "$path": "src/VFX/Demo/SlashStage.server.luau" }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "SlashDemo": { "$path": "src/VFX/Demo/SlashDemo.client.luau" }
+      }
+    }
+  }
+}

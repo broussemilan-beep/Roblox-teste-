@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+# SlashForge : sorties de travail (les livrables finaux de vfx/out sont commités à part)
+vfx/out/renders/
+vfx/out/*.blend

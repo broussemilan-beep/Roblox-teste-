@@ -1,0 +1,465 @@
+{
+ "name": "V11_SlashEvolution",
+ "seed": 7,
+ "root": {
+  "location": [
+   0.0,
+   0.0,
+   3.4
+  ],
+  "rotation_deg": [
+   8.0,
+   30.0,
+   0.0
+  ]
+ },
+ "arcs": [
+  {
+   "name": "Main_Core",
+   "layer": "L1_Main",
+   "texture": "TX_Slash_Strip",
+   "export_as": "Mesh_Main",
+   "strength": 1.6,
+   "params": {
+    "radius": 5.6,
+    "width": 6.88,
+    "angle_start": 125,
+    "angle_end": 350,
+    "segments": 120,
+    "rings": 7,
+    "spiral": 0.36,
+    "lift": 0.8,
+    "cup": 0.18,
+    "tail": 0.12,
+    "head_power": 1.05,
+    "u_tiles": 2.0,
+    "wobble": 0.02,
+    "seed": 1
+   },
+   "mode": "INK"
+  },
+  {
+   "name": "Flow",
+   "layer": "L2_Fire",
+   "texture": "TX_Flow_Strip",
+   "export_as": "Mesh_Flow",
+   "strength": 1.05,
+   "bundle": {
+    "count": 4,
+    "seed": 3,
+    "radius": [
+     4.6,
+     8.0
+    ],
+    "width": [
+     2.4,
+     4.2
+    ],
+    "angle_start": [
+     110,
+     150
+    ],
+    "angle_end": [
+     290,
+     350
+    ],
+    "lift_jitter": [
+     -0.6,
+     0.9
+    ],
+    "z": [
+     -0.5,
+     0.9
+    ],
+    "tilt": 6
+   },
+   "params": {
+    "segments": 96,
+    "rings": 4,
+    "spiral": 0.3,
+    "lift": 1.6,
+    "cup": 0.3,
+    "tail": 0.12,
+    "head_power": 1.1,
+    "wobble": 0.05
+   },
+   "mode": "INK"
+  },
+  {
+   "name": "Fiber_A",
+   "layer": "L3_Fiber",
+   "texture": "TX_Decal_Fiber",
+   "strength": 1.0,
+   "offset": [
+    0,
+    0,
+    2.6
+   ],
+   "rot": [
+    -12,
+    8,
+    0
+   ],
+   "params": {
+    "radius": 10.5,
+    "width": 1.0,
+    "angle_start": 20,
+    "angle_end": 120,
+    "segments": 48,
+    "rings": 2,
+    "spiral": -0.1,
+    "lift": 2.9,
+    "cup": 0.0,
+    "tail": 0.25,
+    "head_power": 1.0,
+    "u_tiles": 1.0,
+    "seed": 5
+   },
+   "mode": "INK"
+  },
+  {
+   "name": "Fiber_B",
+   "layer": "L3_Fiber",
+   "texture": "TX_Decal_Fiber",
+   "strength": 1.0,
+   "offset": [
+    0,
+    0,
+    0.2
+   ],
+   "rot": [
+    0,
+    0,
+    0
+   ],
+   "params": {
+    "radius": 9.6,
+    "width": 0.8,
+    "angle_start": 120,
+    "angle_end": 260,
+    "segments": 64,
+    "rings": 2,
+    "spiral": 0.15,
+    "lift": 1.9,
+    "cup": 0.0,
+    "tail": 0.2,
+    "head_power": 1.0,
+    "u_tiles": 1.5,
+    "seed": 6
+   },
+   "mode": "INK"
+  },
+  {
+   "name": "Fiber_C",
+   "layer": "L3_Fiber",
+   "texture": "TX_Decal_Fiber",
+   "strength": 1.0,
+   "offset": [
+    0,
+    0,
+    -0.6
+   ],
+   "rot": [
+    0,
+    0,
+    20
+   ],
+   "params": {
+    "radius": 7.6,
+    "width": 0.7,
+    "angle_start": 250,
+    "angle_end": 360,
+    "segments": 48,
+    "rings": 2,
+    "spiral": 0.1,
+    "lift": 1.1,
+    "cup": 0.0,
+    "tail": 0.2,
+    "head_power": 0.8,
+    "u_tiles": 1.0,
+    "seed": 7
+   },
+   "mode": "INK"
+  },
+  {
+   "name": "Dark_Back",
+   "layer": "L4_Dark",
+   "texture": "TX_Dark_Strip",
+   "export_as": "Mesh_Dark",
+   "mode": "ALPHA",
+   "strength": 0.5,
+   "offset": [
+    0,
+    0,
+    0.55
+   ],
+   "params": {
+    "radius": 6.9,
+    "width": 5.5,
+    "angle_start": 118,
+    "angle_end": 320,
+    "segments": 96,
+    "rings": 5,
+    "spiral": 0.26,
+    "lift": 1.3,
+    "cup": 0.3,
+    "tail": 0.12,
+    "head_power": 1.0,
+    "u_tiles": 2.5,
+    "wobble": 0.04,
+    "seed": 8
+   }
+  },
+  {
+   "name": "Dark_Inner",
+   "layer": "L4_Dark",
+   "texture": "TX_Dark_Strip",
+   "export_as": "Mesh_Dark",
+   "mode": "ALPHA",
+   "strength": 0.5,
+   "offset": [
+    0,
+    0,
+    0.45
+   ],
+   "rot": [
+    0,
+    0,
+    -6
+   ],
+   "params": {
+    "radius": 4.2,
+    "width": 4.0,
+    "angle_start": 140,
+    "angle_end": 300,
+    "segments": 80,
+    "rings": 4,
+    "spiral": 0.3,
+    "lift": 1.0,
+    "cup": 0.25,
+    "tail": 0.1,
+    "head_power": 1.2,
+    "u_tiles": 2.0,
+    "wobble": 0.03,
+    "seed": 9
+   }
+  },
+  {
+   "name": "DarkStrand",
+   "layer": "L4_Dark",
+   "texture": "TX_Dark_Strip",
+   "export_as": "Mesh_Dark",
+   "mode": "ALPHA",
+   "strength": 0.5,
+   "bundle": {
+    "count": 5,
+    "seed": 17,
+    "radius": [
+     4.8,
+     8.0
+    ],
+    "width": [
+     1.2,
+     2.6
+    ],
+    "angle_start": [
+     115,
+     160
+    ],
+    "angle_end": [
+     260,
+     330
+    ],
+    "lift_jitter": [
+     -0.4,
+     0.6
+    ],
+    "z": [
+     0.7,
+     1.3
+    ],
+    "tilt": 5
+   },
+   "params": {
+    "segments": 72,
+    "rings": 3,
+    "spiral": 0.3,
+    "lift": 1.6,
+    "cup": 0.2,
+    "tail": 0.15,
+    "head_power": 1.2,
+    "wobble": 0.05
+   }
+  }
+ ],
+ "sprites": {
+  "embers": 26,
+  "sparks": 6,
+  "smoke": 10,
+  "ember_strength": 1.0,
+  "spark_strength": 1.6,
+  "smoke_strength": 0.3,
+  "ember_mode": "INK"
+ },
+ "stage": {
+  "tile_size": 2.0,
+  "world_color": [
+   0.012,
+   0.01,
+   0.01
+  ],
+  "fog_density": 0.0,
+  "fill_energy": 450,
+  "avatar_yaw": 0,
+  "sword_dir": [
+   0.86,
+   -0.32,
+   -0.38
+  ]
+ },
+ "render": {
+  "view_transform": "Standard",
+  "look": "None",
+  "exposure": 0.0,
+  "glare": [
+   [
+    "FOG_GLOW",
+    -0.8,
+    7,
+    1.15
+   ]
+  ]
+ },
+ "cameras": {
+  "hero": {
+   "loc": [
+    5.0,
+    -20.0,
+    10.0
+   ],
+   "target": [
+    -1.8,
+    0.0,
+    2.2
+   ],
+   "lens": 30
+  },
+  "front": {
+   "loc": [
+    0.0,
+    18.0,
+    6.0
+   ],
+   "target": [
+    0,
+    0,
+    2.5
+   ],
+   "lens": 30
+  },
+  "back": {
+   "loc": [
+    0.0,
+    -18.0,
+    6.0
+   ],
+   "target": [
+    0,
+    0,
+    2.5
+   ],
+   "lens": 30
+  },
+  "left": {
+   "loc": [
+    -18.0,
+    0.0,
+    6.0
+   ],
+   "target": [
+    0,
+    0,
+    2.5
+   ],
+   "lens": 30
+  },
+  "right": {
+   "loc": [
+    18.0,
+    0.0,
+    6.0
+   ],
+   "target": [
+    0,
+    0,
+    2.5
+   ],
+   "lens": 30
+  },
+  "top": {
+   "loc": [
+    0.0,
+    -0.5,
+    24.0
+   ],
+   "target": [
+    0,
+    0,
+    0
+   ],
+   "lens": 30
+  },
+  "bottom": {
+   "loc": [
+    0.0,
+    -0.5,
+    -20.0
+   ],
+   "target": [
+    0,
+    0,
+    2
+   ],
+   "lens": 30
+  },
+  "seq": {
+   "loc": [
+    0.0,
+    -22.0,
+    11.0
+   ],
+   "target": [
+    -1.0,
+    0.0,
+    2.4
+   ],
+   "lens": 30
+  },
+  "mesh": {
+   "loc": [
+    3.0,
+    -14.0,
+    26.0
+   ],
+   "target": [
+    -1.0,
+    -1.0,
+    2.0
+   ],
+   "lens": 34
+  },
+  "ingame": {
+   "loc": [
+    10.0,
+    -26.0,
+    9.0
+   ],
+   "target": [
+    1.5,
+    0.0,
+    2.6
+   ],
+   "lens": 30
+  }
+ }
+}
