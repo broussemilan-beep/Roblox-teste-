@@ -624,13 +624,13 @@
   "combo": {
    "loc": [
     5.0,
-    -17.0,
-    8.5
+    -15.5,
+    11.5
    ],
    "target": [
     -0.5,
     -1.5,
-    2.6
+    2.2
    ],
    "lens": 26
   },
@@ -662,20 +662,13 @@
  },
  "variants": {
   "Big": {
+   "follow": true,
+   "reach": 1.35,
    "speed": 1.25
   },
   "ChildA": {
-   "scale": 0.62,
-   "location": [
-    0.0,
-    0.0,
-    3.7
-   ],
-   "rotation_deg": [
-    6.0,
-    -4.0,
-    -40.0
-   ],
+   "follow": true,
+   "reach": 1.0,
    "speed": 2.0,
    "layers": [
     "L1_Main",
@@ -683,21 +676,11 @@
     "L4_Dark",
     "L6_Embers"
    ],
-   "embers": 10,
-   "mirror": false
+   "embers": 10
   },
   "ChildB": {
-   "scale": 0.62,
-   "location": [
-    0.0,
-    0.0,
-    3.4
-   ],
-   "rotation_deg": [
-    40.0,
-    -35.0,
-    30.0
-   ],
+   "follow": true,
+   "reach": 1.0,
    "speed": 2.0,
    "layers": [
     "L1_Main",
@@ -705,8 +688,7 @@
     "L4_Dark",
     "L6_Embers"
    ],
-   "embers": 10,
-   "mirror": true
+   "embers": 10
   }
  }
 }

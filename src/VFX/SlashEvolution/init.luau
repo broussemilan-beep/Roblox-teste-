@@ -83,6 +83,7 @@ local function mirrorParams(p)
 end
 
 -- S·cf·S avec S = diag(-1, 1, 1)
+-- (le miroir sert aux variantes posées à la main ; les variantes « follow » sont calées sur le sabre via angleMap)
 local function mirrorCF(c: CFrame): CFrame
 	local x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 = c:GetComponents()
 	return CFrame.new(-x, y, z, r00, -r01, -r02, -r10, r11, r12, -r20, r21, r22)
@@ -92,6 +93,12 @@ end
 local function prepareSpec(spec, variant)
 	local S = variant.scale or 1
 	local prm = if variant.mirror then mirrorParams(spec.params) else spec.params
+	local m = variant.angleMap -- { src_start, src_span, dst_start, dst_span } : VFX calée sur le coup de sabre
+	if m then
+		prm = table.clone(prm)
+		prm.angle_start = m[3] + (prm.angle_start - m[1]) * m[4] / m[2]
+		prm.angle_end = m[3] + (prm.angle_end - m[1]) * m[4] / m[2]
+	end
 	local c = cframeFrom(spec.cf)
 	if variant.mirror then
 		c = mirrorCF(c)
@@ -245,6 +252,26 @@ local function updateLights(lights, st)
 	end
 end
 
+-- Avancée pilotée par la pointe du sabre (variante « follow ») : {{t, progression}}, t en s depuis le début
+local REVEAL_LAG = { L1_Main = 0, L2_Fire = 0.02, L3_Fiber = 0.035, L4_Dark = 0.05 } -- le sombre SUIT le feu
+local function curveReveal(curve, layer: string, tReal: number): number?
+	local lag = REVEAL_LAG[layer]
+	if not curve or lag == nil then
+		return nil
+	end
+	local x = tReal - lag
+	if x <= curve[1][1] then
+		return 0
+	end
+	for i = 2, #curve do
+		local a, b = curve[i - 1], curve[i]
+		if x <= b[1] then
+			return a[2] + (b[2] - a[2]) * (x - a[1]) / math.max(b[1] - a[1], 1e-6)
+		end
+	end
+	return 1
+end
+
 -- -------------------------------------------------------------- update ----
 local function updateBeams(arc, st)
 	local erode = st.erode
@@ -351,6 +378,7 @@ function Slash.Play(target, opts)
 	local impacted = false
 	local conn
 	local function step()
+		local tReal = (os.clock() - t0) * (opts.speed or 1)
 		local t = (os.clock() - t0) * speed
 		local phase = SlashTimeline.phaseAt(Config.phases, t)
 		if phase ~= lastPhase then
@@ -360,7 +388,12 @@ function Slash.Play(target, opts)
 			end
 		end
 		for _, arc in arcs do
-			updateBeams(arc, SlashTimeline.layerState(Config.layers[arc.layer], t, Config))
+			local st = SlashTimeline.layerState(Config.layers[arc.layer], t, Config)
+			local cr = curveReveal(variant.revealCurve, arc.layer, tReal)
+			if cr then
+				st.reveal = cr -- la tête du slash suit la lame
+			end
+			updateBeams(arc, st)
 		end
 		updateLights(lights, SlashTimeline.layerState(Config.layers.L1_Main, t, Config))
 		for _, m in meshes do

@@ -32,7 +32,7 @@ def main():
     anim = R6.slash_combo()
     if job.get("anim_json"):                 # aperçu d'une animation quelconque (mocap) au lieu du combo
         anim = R6.animation_from_json(json.load(open(job["anim_json"])))
-    variants = preset.get("variants", {})
+    variants = R6.resolve_variants(preset, anim)   # VFX calées sur la trajectoire réelle du sabre
     vfx = B.SlashVFX(preset, job["textures"], variants.get("Big"), "Big").build()
     instances = {"Big": vfx}
     for name in variants:

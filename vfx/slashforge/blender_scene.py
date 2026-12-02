@@ -360,14 +360,14 @@ def build_r6(cfg):
         c.rotation_euler = d.to_track_quat("Z", "Y").to_euler()
     # katana : poignée dans la main, lame dans le PROLONGEMENT du bras, inclinée vers l'avant
     # (comme une vraie prise : quand le bras balaie, la lame balaie plus loin au lieu de pointer au ciel)
-    d_r = Vector((0.0, -1.0, -0.65)).normalized()               # direction de la lame (local bras, Roblox)
-    hand = Vector((0.0, -1.0, 0.0))
+    from . import r6 as R6
+    d_r = Vector(tuple(R6.BLADE_DIR))                             # direction de la lame : MÊME source que swing_fit
+    hand = Vector(tuple(R6.HAND))
     q = r2b(d_r).to_track_quat("Y", "Z").to_euler()
-    for nm, dims, mat_, off in (("Blade", (0.07, 4.6, 0.24), steel, 2.75), ("BladeEdge", (0.05, 4.5, 0.05), edge, 2.75),
-                                ("Hilt", (0.16, 1.1, 0.16), cloth2, 0.05), ("Guard", (0.45, 0.08, 0.35), accent, 0.62)):
-        o = attach("Right Arm", cube(nm, dims, mat_), tuple(hand + d_r * off), q)
-        if nm == "BladeEdge":
-            o.location += r2b(Vector((0, 0, 0))) + Vector((0, 0, 0))
+    L = R6.BLADE_END - R6.BLADE_START; mid = (R6.BLADE_START + R6.BLADE_END) / 2
+    for nm, dims, mat_, off in (("Blade", (0.07, L, 0.24), steel, mid), ("BladeEdge", (0.05, L * 0.98, 0.05), edge, mid),
+                                ("Hilt", (0.16, 1.1, 0.16), cloth2, 0.05), ("Guard", (0.45, 0.08, 0.35), accent, 0.42)):
+        attach("Right Arm", cube(nm, dims, mat_), tuple(hand + d_r * off), q)
     return parts
 
 
@@ -516,12 +516,27 @@ class SlashVFX:
 
     def set_combo_time(self, T: float, only=None):
         """Temps GLOBAL du combo -> temps local de cette VFX (départ + vitesse propres)."""
-        self.set_time((T - self.start) * self.speed, only)
+        self.set_time((T - self.start) * self.speed, only, reveal_real=T - self.start)
 
-    def set_time(self, t: float, only=None):
+    REVEAL_LAG = {"L1_Main": 0.0, "L2_Fire": 0.02, "L3_Fiber": 0.035, "L4_Dark": 0.05}  # le sombre SUIT le feu
+
+    def _curve_reveal(self, layer, t_real):
+        """Avancée pilotée par la pointe du sabre (variante « follow ») ; None sinon."""
+        curve = self.variant.get("reveal_curve")
+        if not curve or layer not in self.REVEAL_LAG:
+            return None
+        x = t_real - self.REVEAL_LAG[layer]
+        ts = [c[0] for c in curve]; ps = [c[1] for c in curve]
+        return float(np.interp(x, ts, ps, left=0.0, right=1.0))
+
+    def set_time(self, t: float, only=None, reveal_real=None):
         """Applique l'état de la timeline (TL) à l'instant t (temps local de la VFX)."""
         for layer, items in self.layers.items():
             st = TL.layer_state(layer, t)
+            if reveal_real is not None:
+                cr = self._curve_reveal(layer, reveal_real)
+                if cr is not None:
+                    st["reveal"] = cr
             vis = only is None or layer in only
             if layer == "L1_Main":
                 for o, s_, e in getattr(self, "lights", []):

@@ -234,31 +234,32 @@ def slash_combo() -> Animation:
              RH=(-14, 0, 6), LH=(18, 0, -6))
     K = [
         Key(0.00, G),
-        # --- slash 1 : horizontal droite -> gauche, petit pas en avant
-        Key(0.16, dict(Root=(4, 40, 0, 0, -0.45, 0.15), Neck=(0, -22, 0), RS=(75, 10, 85), LS=(35, 0, -35),
+        # --- slash 1 : DIAGONALE DESCENDANTE (haut-droite -> bas-gauche), petit pas en avant
+        Key(0.16, dict(Root=(6, 35, 0, 0, -0.4, 0.15), Neck=(0, -20, 0), RS=(160, 0, 35), LS=(30, 0, -30),
                        RH=(-18, 0, 10), LH=(22, 0, -10)), "in"),
-        Key(0.26, dict(Root=(-14, -44, 0, 0, -0.55, -0.55), Neck=(6, 26, 0), RS=(88, 0, -40), LS=(15, 0, -55),
+        Key(0.26, dict(Root=(-18, -40, 0, 0, -0.6, -0.55), Neck=(8, 25, 0), RS=(55, 0, -62), LS=(10, 0, -50),
                        RH=(-28, 0, 12), LH=(32, 0, -8)), "snap", "Slash1"),
-        Key(0.36, dict(Root=(-12, -48, 0, 0, -0.55, -0.6), Neck=(6, 28, 0), RS=(84, 0, -46), LS=(12, 0, -55),
+        Key(0.36, dict(Root=(-16, -44, 0, 0, -0.6, -0.6), Neck=(8, 27, 0), RS=(50, 0, -66), LS=(10, 0, -52),
                        RH=(-28, 0, 12), LH=(32, 0, -8)), "linear"),
-        # --- slash 2 : revers montant gauche-bas -> droite-haut, s'élève sur la jambe arrière
-        Key(0.50, dict(Root=(-16, -56, 0, 0, -0.85, -0.6), Neck=(10, 30, 0), RS=(20, 0, -60), LS=(30, 0, -20),
+        # --- slash 2 : DIAGONALE MONTANTE inverse (bas-gauche -> haut-droite), repart d'où A s'est fini
+        Key(0.50, dict(Root=(-18, -52, 0, 0, -0.85, -0.6), Neck=(10, 30, 0), RS=(38, 0, -70), LS=(30, 0, -20),
                        RH=(-30, 0, 14), LH=(40, 0, -10)), "in"),
-        Key(0.60, dict(Root=(4, 32, 0, 0, -0.2, -1.1), Neck=(-10, -16, 0), RS=(165, 0, 38), LS=(40, 0, -42),
+        Key(0.60, dict(Root=(6, 34, 0, 0, -0.2, -1.1), Neck=(-10, -16, 0), RS=(170, 0, 40), LS=(40, 0, -42),
                        RH=(-8, 0, 10), LH=(14, 0, -8)), "snap", "Slash2"),
-        Key(0.70, dict(Root=(4, 36, 0, 0, -0.2, -1.15), Neck=(-10, -18, 0), RS=(160, 0, 44), LS=(42, 0, -44),
+        Key(0.70, dict(Root=(6, 38, 0, 0, -0.2, -1.15), Neck=(-10, -18, 0), RS=(165, 0, 46), LS=(42, 0, -44),
                        RH=(-8, 0, 10), LH=(14, 0, -8)), "linear"),
-        # --- gros slash : recul + armé profond (accroupi, poids sur la jambe arrière, épaule loin derrière)
-        Key(1.02, dict(Root=(8, 64, 0, 0, -1.15, -0.6), Neck=(-6, -40, 0), RS=(55, 20, 102), LS=(55, 0, -25),
+        # --- gros slash : SPIN SLASH. Bras tendu sur le côté, lame dans l'axe ; c'est le buste (Root ry)
+        #     + l'épaule autour de la verticale (RS ry) qui balaient -> la pointe trace un grand cercle autour du corps
+        Key(1.02, dict(Root=(10, 60, 0, 0, -1.0, -0.6), Neck=(-8, -40, 0), RS=(15, -50, 95), LS=(40, 0, -30),
                        RH=(-38, 0, 22), LH=(42, 0, -20)), "inout"),
-        Key(1.12, dict(Root=(10, 68, 0, 0, -1.2, -0.5), Neck=(-6, -42, 0), RS=(58, 25, 110), LS=(58, 0, -25),
+        Key(1.12, dict(Root=(12, 66, 0, 0, -1.05, -0.5), Neck=(-8, -42, 0), RS=(15, -56, 98), LS=(42, 0, -30),
                        RH=(-40, 0, 24), LH=(44, 0, -22)), "linear"),
-        # FENTE : le corps se jette en avant (tz), buste penché dans le coup (rx < 0), grand écart des jambes
-        Key(1.22, dict(Root=(-20, -74, 0, 0, -1.25, -2.6), Neck=(14, 42, 0), RS=(96, 0, -72), LS=(62, 0, -64),
+        # FENTE pendant le balayage : le corps se jette en avant, buste penché dans le coup
+        Key(1.22, dict(Root=(-16, -78, 0, 0, -1.2, -2.6), Neck=(14, 44, 0), RS=(18, 60, 92), LS=(55, 0, -60),
                        RH=(-50, 0, 18), LH=(55, 0, -16)), "snap", "BigSlash"),
-        Key(1.32, dict(Root=(-22, -80, 0, 0, -1.3, -2.75), Neck=(14, 46, 0), RS=(92, 0, -80), LS=(60, 0, -68),
+        Key(1.32, dict(Root=(-18, -82, 0, 0, -1.25, -2.75), Neck=(14, 46, 0), RS=(18, 64, 90), LS=(55, 0, -64),
                        RH=(-50, 0, 18), LH=(55, 0, -16)), "linear"),   # hitstop : on tient
-        Key(1.62, dict(Root=(-12, -90, 0, 0, -1.05, -2.9), Neck=(8, 50, 0), RS=(62, 0, -94), LS=(40, 0, -55),
+        Key(1.62, dict(Root=(-10, -92, 0, 0, -1.05, -2.9), Neck=(8, 50, 0), RS=(25, 70, 80), LS=(40, 0, -55),
                        RH=(-42, 0, 16), LH=(46, 0, -14)), "out"),      # follow-through
         Key(2.25, dict(G, Root=(-4, -15, 0, 0, -0.35, -2.9)), "inout"),  # retour en garde, là où la fente l'a mené
     ]
@@ -390,3 +391,104 @@ def animation_from_json(d: dict) -> Animation:
     keys = [Key(f["t"], {}, "linear", transforms={j: np.array(m) for j, m in f["transforms"].items()})
             for f in d["frames"]]
     return Animation(d["name"], keys, fps=d.get("fps", 30))
+
+
+# ======================================================================================
+# VFX qui SUIT le sabre : plan, centre, rayon, angle et sens du coup tirés de la trajectoire
+# ======================================================================================
+BLADE_DIR = np.array([0.0, -1.0, -0.3]) / np.linalg.norm([0.0, -1.0, -0.3])  # lame dans le prolongement du bras
+HAND = np.array([0.0, -1.0, 0.0])
+BLADE_START, BLADE_END = 0.45, 4.25                                               # garde -> pointe (studs)
+
+
+def blade_points(anim: Animation, t: float, hrp=None):
+    """(garde, pointe) du sabre en monde Roblox à l'instant t."""
+    W = fk(anim.sample(t), hrp if hrp is not None else cf(0, 3, 0))["Right Arm"]
+    p = lambda x: (W @ np.array([*(HAND + BLADE_DIR * x), 1.0]))[:3]  # noqa: E731
+    return p(BLADE_START), p(BLADE_END)
+
+
+def swing_fit(anim: Animation, t0: float, t1: float, n: int = 24) -> dict:
+    """Plan + cercle qui épousent la trajectoire de la POINTE du sabre entre t0 et t1.
+
+    Renvoie centre, base (u = direction du départ, v = sens du coup, nrm = normale), rayon de la
+    pointe et de la garde, et l'angle balayé (positif dans le sens du coup). Repère monde Roblox.
+    """
+    ts = np.linspace(t0, t1, n)
+    tips = np.array([blade_points(anim, t)[1] for t in ts])
+    hilts = np.array([blade_points(anim, t)[0] for t in ts])
+    c0 = tips.mean(axis=0)
+    _, _, Vt = np.linalg.svd(tips - c0)
+    nrm = Vt[2]
+    e1 = Vt[0]; e2 = np.cross(nrm, e1)
+    P = np.stack([(tips - c0) @ e1, (tips - c0) @ e2], axis=1)
+    A = np.c_[2 * P, np.ones(len(P))]                                 # cercle (moindres carrés, Kåsa)
+    b = (P ** 2).sum(axis=1)
+    (cx, cy, k), *_ = np.linalg.lstsq(A, b, rcond=None)
+    r_tip = float(np.sqrt(max(k + cx * cx + cy * cy, 1e-6)))
+    center = c0 + cx * e1 + cy * e2
+    u = tips[0] - center; u -= nrm * (u @ nrm); u /= np.linalg.norm(u)
+    v = np.cross(nrm, u)
+    ang = np.unwrap(np.arctan2((tips - center) @ v, (tips - center) @ u))
+    if ang[-1] - ang[0] < 0:          # normale orientée dans le SENS du coup (angle croissant), quel que soit l'easing
+        nrm = -nrm; v = np.cross(nrm, u)
+        ang = np.unwrap(np.arctan2((tips - center) @ v, (tips - center) @ u))
+    r_hilt = float(np.median(np.linalg.norm((hilts - center) - np.outer((hilts - center) @ nrm, nrm), axis=1)))
+    return {"center": center, "u": u, "v": v, "nrm": nrm, "r_tip": r_tip, "r_hilt": r_hilt,
+            "span_deg": float(np.degrees(ang[-1] - ang[0])), "tips": tips, "ts": ts,
+            "progress": (ang - ang[0]) / max(ang[-1] - ang[0], 1e-6)}
+
+
+def _euler_xyz_from_matrix(R: np.ndarray):
+    """Euler Blender 'XYZ' (degrés) d'une matrice de rotation (R = Rz·Ry·Rx)."""
+    sy = -R[2, 0]
+    ry = math.asin(max(-1.0, min(1.0, sy)))
+    if abs(math.cos(ry)) > 1e-6:
+        rx = math.atan2(R[2, 1], R[2, 2]); rz = math.atan2(R[1, 0], R[0, 0])
+    else:
+        rx = math.atan2(-R[1, 2], R[1, 1]); rz = 0.0
+    return [math.degrees(rx), math.degrees(ry), math.degrees(rz)]
+
+
+def follow_variant(anim: Animation, window, main_params: dict, reach: float = 1.0, base: dict | None = None) -> dict:
+    """Variante de VFX calée sur le coup de sabre `window` = (t0, t1).
+
+    - racine = centre du cercle du coup, axes (u, v, normale) -> le plan XY local de l'arc = plan du coup ;
+    - angle_map : l'arc principal (angle_start..angle_end) est remappé sur 0..span du sabre (même sens) ;
+    - échelle : le bord intérieur de l'arc principal tombe sur la garde, × `reach` (TSB : effets surdimensionnés).
+    """
+    f = swing_fit(anim, *window)
+    C2B = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float)          # Roblox -> Blender
+    R_b = C2B @ np.stack([f["u"], f["v"], f["nrm"]], axis=1)
+    loc_b = C2B @ f["center"]
+    outer = float(main_params["radius"]) * (1 + float(main_params.get("spiral", 0))) + float(main_params["width"]) * 0.55
+    scale = max(0.2, f["r_tip"] * reach / outer)   # le bord extérieur de la matière arrive au niveau de la pointe
+    v = dict(base or {})
+    v.update({"location": [round(float(x), 4) for x in loc_b], "rotation_deg": [round(x, 3) for x in _euler_xyz_from_matrix(R_b)],
+              "scale": round(scale, 4), "mirror": False,
+              "angle_map": [float(main_params["angle_start"]), float(main_params["angle_end"] - main_params["angle_start"]),
+                            0.0, round(f["span_deg"], 3)],
+              "_fit": {"r_tip": round(f["r_tip"], 3), "r_hilt": round(f["r_hilt"], 3), "span_deg": round(f["span_deg"], 2)}})
+    # avancée du slash = avancée ANGULAIRE de la pointe du sabre (temps relatif au début du coup, en s)
+    # -> la tête de la VFX est collée à la lame, quel que soit l'easing de l'animation
+    v["reveal_curve"] = [[round(float(t - window[0]), 4), round(float(min(1.0, max(0.0, p))), 4)]
+                         for t, p in zip(f["ts"], f["progress"])]
+    return v
+
+
+# fenêtres des coups (début de l'armé fini -> fin du coup) : la VFX est calée dessus
+COMBO_SWINGS = {"ChildA": (0.16, 0.28), "ChildB": (0.50, 0.62), "Big": (1.12, 1.26)}
+
+
+def resolve_variants(preset: dict, anim: Animation | None = None) -> dict:
+    """Variantes du preset avec, pour celles marquées `"follow": true`, plan/angles tirés du sabre."""
+    anim = anim or slash_combo()
+    from .geometry import expand_arcs
+    main = next(a for a in expand_arcs(preset) if a["layer"] == "L1_Main")["params"]
+    out = {}
+    for name, v in preset.get("variants", {}).items():
+        if v.get("follow") and name in COMBO_SWINGS:
+            out[name] = follow_variant(anim, COMBO_SWINGS[name], main, v.get("reach", 1.0), v)
+        else:
+            out[name] = dict(v)
+    return out

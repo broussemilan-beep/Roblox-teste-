@@ -166,13 +166,17 @@ def build_config(preset: dict, arcs: list, meshes_info: dict, assets: dict, hrp_
 def build_variants(preset: dict, hrp_height: float = 3.0) -> dict:
     """Variantes (petits slashs enfants…) en repère Roblox, relatives au HumanoidRootPart."""
     out = {}
-    for name, v in preset.get("variants", {"Big": {}}).items():
+    for name, v in R6.resolve_variants(preset).items():
         loc = list(v.get("location", preset["root"]["location"])); loc[2] -= hrp_height
         e = {"root": to_roblox_cf(loc, v.get("rotation_deg", preset["root"]["rotation_deg"])),
              "scale": v.get("scale", 1.0), "speed": v.get("speed", 1.0), "mirror": bool(v.get("mirror", False)),
              "shake": round(v.get("scale", 1.0) ** 2, 3), "emitScale": round(min(1.0, v.get("scale", 1.0)), 3)}
         if v.get("layers"):
             e["layers"] = list(v["layers"])
+        if v.get("angle_map"):
+            e["angleMap"] = [round(x, 4) for x in v["angle_map"]]
+        if v.get("reveal_curve"):
+            e["revealCurve"] = v["reveal_curve"]
         out[name] = e
     return out
 

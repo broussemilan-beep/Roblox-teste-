@@ -141,7 +141,20 @@ check("KeyframeSequence : 7 poses R6 par keyframe", len(kfs[0].findall(".//Item[
 check("KeyframeSequence : marqueurs", len(kfx.findall(".//Item[@class='KeyframeMarker']")) == 3)
 cfg2 = RX.build_config(PRESET, arcs, {}, {})
 check("config : variantes enfants", {"ChildA", "ChildB", "Big"} <= set(cfg2["variants"]))
-check("config : enfant B en miroir", cfg2["variants"]["ChildB"]["mirror"] is True)
+check("config : VFX calées sur le sabre (angleMap + revealCurve)",
+      all("angleMap" in cfg2["variants"][v] and "revealCurve" in cfg2["variants"][v] for v in ("ChildA", "ChildB", "Big")))
+A_ = R6.slash_combo()
+fits = {n: R6.swing_fit(A_, *w) for n, w in R6.COMBO_SWINGS.items()}
+check("coups : 3 plans différents (pas le même coup)",
+      all(abs(fits[a]["nrm"] @ fits[b]["nrm"]) < 0.95 or abs(fits[a]["span_deg"] - fits[b]["span_deg"]) > 15
+          for a, b in (("ChildA", "ChildB"), ("ChildA", "Big"), ("ChildB", "Big"))))
+check("coups : balayages lisibles (> 150°)", all(f["span_deg"] > 150 for f in fits.values()), {n: round(f["span_deg"]) for n, f in fits.items()})
+check("coups : la pointe ne passe pas sous le sol", all(f["tips"][:, 1].min() > 0.5 for f in fits.values()))
+for n, f in fits.items():   # la VFX passe là où passe la pointe : chaque point de la pointe est sur le plan ajusté
+    d = np.abs((f["tips"] - f["center"]) @ f["nrm"]).max()
+    check(f"{n} : pointe proche du plan de la VFX (< 1,2 stud)", d < 1.2, round(float(d), 2))
+    curve = R6.follow_variant(A_, R6.COMBO_SWINGS[n], {"radius": 5.6, "width": 7, "spiral": 0.36, "angle_start": 125, "angle_end": 350})["reveal_curve"]
+    check(f"{n} : avancée de la VFX monotone 0 -> 1", curve[0][1] == 0 and curve[-1][1] == 1 and all(a[1] <= b[1] + 1e-9 for a, b in zip(curve, curve[1:])))
 check("config : combo -> variantes existantes", all(st["variant"] in cfg2["variants"] for st in cfg2["combo"]["steps"]))
 check("config : rig R6 (6 Motor6D)", len(cfg2["r6"]["joints"]) == 6)
 mp = G.mirror_arc_params({"angle_start": 125, "angle_end": 350})

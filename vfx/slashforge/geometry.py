@@ -135,10 +135,21 @@ def apply_variant(P: dict, variant: dict | None) -> dict:
         return P
     Q = copy.deepcopy(P)
     layers = variant.get("layers")
+    amap = variant.get("angle_map")          # [src_start, src_span, dst_start, dst_span] : VFX calée sur le sabre
+    remap = (lambda x: amap[2] + (x - amap[0]) * amap[3] / amap[1]) if amap else None
     arcs = []
     for a in Q["arcs"]:
         if layers and a["layer"] not in layers:
             continue
+        if remap:
+            a["params"] = dict(a["params"])
+            if "angle_start" in a["params"]:
+                a["params"]["angle_start"] = remap(a["params"]["angle_start"])
+                a["params"]["angle_end"] = remap(a["params"]["angle_end"])
+            if "bundle" in a:
+                a["bundle"] = dict(a["bundle"])
+                a["bundle"]["angle_start"] = sorted(remap(x) for x in a["bundle"]["angle_start"])
+                a["bundle"]["angle_end"] = sorted(remap(x) for x in a["bundle"]["angle_end"])
         if variant.get("mirror"):
             a["params"] = mirror_arc_params(a["params"])
             if "bundle" in a:
