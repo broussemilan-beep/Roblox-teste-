@@ -732,4 +732,113 @@ return {
 		Mesh_Flow = "rbxassetid://0",
 		Mesh_Dark = "rbxassetid://0",
 	},
+	variants = {
+		Big = {
+			root = {
+				pos = { 0, 0.4, 0 },
+				rot = { 0.866025, 0.495134, -0.069587, -0.5, 0.857597, -0.120527, 0, 0.139173, 0.990268 },
+			},
+			scale = 1,
+			speed = 1,
+			mirror = false,
+			shake = 1,
+			emitScale = 1,
+		},
+		ChildA = {
+			root = {
+				pos = { 0, 0.7, 0 },
+				rot = { 0.764178, -0.120333, -0.633681, 0.069756, 0.992099, -0.104274, 0.641222, 0.03548, 0.766535 },
+			},
+			scale = 0.62,
+			speed = 1.4,
+			mirror = false,
+			shake = 0.384,
+			emitScale = 0.62,
+			layers = { "L1_Main", "L2_Fire", "L4_Dark", "L6_Embers" },
+		},
+		ChildB = {
+			root = {
+				pos = { 0, 0.4, 0 },
+				rot = { 0.709406, -0.059125, 0.702315, 0.573576, 0.627507, -0.526541, -0.409576, 0.776363, 0.47907 },
+			},
+			scale = 0.62,
+			speed = 1.4,
+			mirror = true,
+			shake = 0.384,
+			emitScale = 0.62,
+			layers = { "L1_Main", "L2_Fire", "L4_Dark", "L6_Embers" },
+		},
+	},
+	combo = {
+		animation = "V11_SlashCombo_R6",
+		steps = {
+			{
+				marker = "Slash1",
+				variant = "ChildA",
+			},
+			{
+				marker = "Slash2",
+				variant = "ChildB",
+			},
+			{
+				marker = "BigSlash",
+				variant = "Big",
+			},
+		},
+	},
+	r6 = {
+		parts = {
+			HumanoidRootPart = { 2, 2, 1 },
+			Torso = { 2, 2, 1 },
+			Head = { 2, 1, 1 },
+			["Left Arm"] = { 1, 2, 1 },
+			["Right Arm"] = { 1, 2, 1 },
+			["Left Leg"] = { 1, 2, 1 },
+			["Right Leg"] = { 1, 2, 1 },
+		},
+		joints = {
+			{
+				name = "RootJoint",
+				part0 = "HumanoidRootPart",
+				part1 = "Torso",
+				c0 = { 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0 },
+				c1 = { 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0 },
+			},
+			{
+				name = "Neck",
+				part0 = "Torso",
+				part1 = "Head",
+				c0 = { 0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0 },
+				c1 = { 0, -0.5, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0 },
+			},
+			{
+				name = "Right Shoulder",
+				part0 = "Torso",
+				part1 = "Right Arm",
+				c0 = { 1, 0.5, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0 },
+				c1 = { -0.5, 0.5, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0 },
+			},
+			{
+				name = "Left Shoulder",
+				part0 = "Torso",
+				part1 = "Left Arm",
+				c0 = { -1, 0.5, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0 },
+				c1 = { 0.5, 0.5, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0 },
+			},
+			{
+				name = "Right Hip",
+				part0 = "Torso",
+				part1 = "Right Leg",
+				c0 = { 1, -1, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0 },
+				c1 = { 0.5, 1, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0 },
+			},
+			{
+				name = "Left Hip",
+				part0 = "Torso",
+				part1 = "Left Leg",
+				c0 = { -1, -1, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0 },
+				c1 = { -0.5, 1, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0 },
+			},
+		},
+	},
 }
