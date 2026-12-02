@@ -6,3 +6,7 @@ vfx/out/renders/*
 vfx/out/*.blend
 vfx/out_banc/
 vfx/out/mocap/*/renders/
+vfx/out/banc/suivi_*.json
+vfx/out/banc/poses3d_*.json
+vfx/out/banc/mocap_*_chaine.rbxmx
+vfx/out/banc/mocap_vfx_controle_2d_exacte.rbxmx
