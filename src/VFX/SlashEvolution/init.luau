@@ -75,6 +75,37 @@ local function applyProps(inst: Instance, props)
 	end
 end
 
+-- Miroir gauche/droite (x -> -x) d'un arc : angle a -> 180 - a (le coup change de sens)
+local function mirrorParams(p)
+	local q = table.clone(p)
+	q.angle_start, q.angle_end = 180 - p.angle_start, 180 - p.angle_end
+	return q
+end
+
+-- S·cf·S avec S = diag(-1, 1, 1)
+local function mirrorCF(c: CFrame): CFrame
+	local x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 = c:GetComponents()
+	return CFrame.new(-x, y, z, r00, -r01, -r02, -r10, r11, r12, -r20, r21, r22)
+end
+
+-- Spec d'arc préparée pour une variante : params miroir, CFrame miroir + mis à l'échelle
+local function prepareSpec(spec, variant)
+	local S = variant.scale or 1
+	local prm = if variant.mirror then mirrorParams(spec.params) else spec.params
+	local c = cframeFrom(spec.cf)
+	if variant.mirror then
+		c = mirrorCF(c)
+	end
+	return { spec = spec, params = prm, arcCF = CFrame.new(c.Position * S) * c.Rotation, S = S }
+end
+
+local function variantAllows(variant, layer: string): boolean
+	if not variant.layers then
+		return true
+	end
+	return table.find(variant.layers, layer) ~= nil
+end
+
 local function asset(name: string): string
 	return Config.assets[name] or "rbxassetid://0"
 end
@@ -107,18 +138,21 @@ local function attachment(anchor: BasePart, arcCF: CFrame, pos, tangent): Attach
 	return a
 end
 
-local function buildBeamArc(anchor: BasePart, spec)
-	local arcCF = cframeFrom(spec.cf)
-	local segs = ArcMath.segments(spec.params, spec.segments or 4)
+local function buildBeamArc(anchor: BasePart, ps)
+	local spec, S, arcCF = ps.spec, ps.S, ps.arcCF
+	local segs = ArcMath.segments(ps.params, spec.segments or 4)
 	local items = {}
 	local atts = {}
+	local scaled = function(p)
+		return { x = p.x * S, y = p.y * S, z = p.z * S }
+	end
 	for i, seg in segs do
-		atts[i] = atts[i] or attachment(anchor, arcCF, seg.p0, seg.t0)
-		atts[i + 1] = attachment(anchor, arcCF, seg.p1, seg.t1)
+		atts[i] = atts[i] or attachment(anchor, arcCF, scaled(seg.p0), seg.t0)
+		atts[i + 1] = attachment(anchor, arcCF, scaled(seg.p1), seg.t1)
 		local b = Instance.new("Beam")
 		b.Attachment0, b.Attachment1 = atts[i], atts[i + 1]
-		b.CurveSize0, b.CurveSize1 = seg.curve0, seg.curve1
-		b.Width0, b.Width1 = seg.w0, seg.w1
+		b.CurveSize0, b.CurveSize1 = seg.curve0 * S, seg.curve1 * S
+		b.Width0, b.Width1 = seg.w0 * S, seg.w1 * S
 		b.Texture = asset(spec.texture)
 		b.TextureMode = Enum.TextureMode.Stretch
 		b.TextureLength = (spec.params.u_tiles or 1) / #segs
@@ -134,7 +168,7 @@ local function buildBeamArc(anchor: BasePart, spec)
 		b.Parent = anchor
 		table.insert(items, { beam = b, seg = seg })
 	end
-	return { layer = spec.layer, items = items, atts = atts, spec = spec, arcCF = arcCF, segs = segs }
+	return { layer = spec.layer, items = items, atts = atts, spec = spec, arcCF = arcCF, segs = segs, S = S }
 end
 
 local function buildMesh(anchor: BasePart, spec, pack: Instance?)
@@ -150,15 +184,21 @@ local function buildMesh(anchor: BasePart, spec, pack: Instance?)
 	return { layer = spec.layer, part = m, spec = spec, size = m.Size }
 end
 
-local function buildEmitters(anchor: BasePart, rootSpec)
+local function buildEmitters(anchor: BasePart, ps, variant)
 	local out = {}
 	for name, def in Config.emitters do
-		local arcCF = cframeFrom(rootSpec.cf)
+		local arcCF = ps.arcCF
 		local list = {}
+		if (name == "Embers" or name == "Sparks" or name == "FireBurst") and not variantAllows(variant, "L6_Embers") then
+			continue
+		end
+		if name == "Smoke" and not variantAllows(variant, "L5_Smoke") then
+			continue
+		end
 		for _, s in def.along or { 0.5 } do
-			local pos = ArcMath.pointAt(rootSpec.params, s, def.across or 0.6)
+			local pos = ArcMath.pointAt(ps.params, s, def.across or 0.6)
 			local a = Instance.new("Attachment")
-			a.CFrame = arcCF * CFrame.new(v3(pos))
+			a.CFrame = arcCF * CFrame.new(v3(pos) * ps.S)
 			a.Parent = anchor
 			local e = Instance.new("ParticleEmitter")
 			e.Name = name
@@ -168,27 +208,28 @@ local function buildEmitters(anchor: BasePart, rootSpec)
 			e.Parent = a
 			table.insert(list, e)
 		end
-		out[name] = { emitters = list, def = def, fired = {} }
+		out[name] = { emitters = list, def = def, fired = {}, k = variant.emitScale or 1 }
 	end
 	return out
 end
 
 -- Lumières de feu : le feu « éclaire » le sol et le perso (indispensable sans additif)
-local function buildLights(anchor: BasePart, rootSpec)
+local function buildLights(anchor: BasePart, ps)
 	local L = Config.lights
 	local out = {}
 	if not L or L.count == 0 then
 		return out
 	end
-	local arcCF = cframeFrom(rootSpec.cf)
-	for i = 1, L.count do
-		local s = (i - 0.5) / L.count
+	local arcCF = ps.arcCF
+	local n = math.max(2, math.round(L.count * ps.S))
+	for i = 1, n do
+		local s = (i - 0.5) / n
 		local a = Instance.new("Attachment")
-		a.CFrame = arcCF * CFrame.new(v3(ArcMath.pointAt(rootSpec.params, s, L.across)))
+		a.CFrame = arcCF * CFrame.new(v3(ArcMath.pointAt(ps.params, s, L.across)) * ps.S)
 		a.Parent = anchor
 		local pl = Instance.new("PointLight")
 		pl.Color = Color3.new(L.color[1], L.color[2], L.color[3])
-		pl.Range = L.range
+		pl.Range = L.range * ps.S
 		pl.Brightness = 0
 		pl.Shadows = false
 		pl.Parent = a
@@ -210,15 +251,15 @@ local function updateBeams(arc, st)
 	for _, it in arc.items do
 		local keys = ArcMath.revealKeys(it.seg.s0, it.seg.s1, st.reveal, erode, 0.05)
 		it.beam.Transparency = numberSeq(keys)
-		it.beam.Width0 = it.seg.w0 * st.scale
-		it.beam.Width1 = it.seg.w1 * st.scale
+		it.beam.Width0 = it.seg.w0 * st.scale * arc.S
+		it.beam.Width1 = it.seg.w1 * st.scale * arc.S
 		it.beam.Brightness = (arc.spec.brightness or 1) * st.glow
 	end
 	-- l'arc grandit (pic) : on écarte les attachments du centre
 	for i, a in arc.atts do
 		local seg = arc.segs[math.min(i, #arc.segs)]
 		local p = if i > #arc.segs then seg.p1 else seg.p0
-		a.Position = arc.arcCF * (v3(p) * st.scale)
+		a.Position = arc.arcCF * (v3(p) * st.scale * arc.S)
 	end
 end
 
@@ -237,7 +278,7 @@ local function fireEmitters(emitters, t)
 			if not em.fired[i] and t >= burst.at then
 				em.fired[i] = true
 				for _, e in em.emitters do
-					e:Emit(burst.count)
+					e:Emit(math.max(1, math.round(burst.count * em.k)))
 				end
 			end
 		end
@@ -246,16 +287,17 @@ end
 
 -- ------------------------------------------------------------- impact ----
 -- Tremblement caméra + flash coloré bref (côté client uniquement). Style battlegrounds : court et sec.
-local function impact(opts)
-	if not RunService:IsClient() or opts.shake == false then
+local function impact(opts, k: number)
+	if not RunService:IsClient() or opts.shake == false or k <= 0 then
 		return
 	end
 	local cam = Workspace.CurrentCamera
 	local imp = Config.impact
+	local shakeK = k
 	local cc = Instance.new("ColorCorrectionEffect")
 	cc.TintColor = Color3.new(imp.flashTint[1], imp.flashTint[2], imp.flashTint[3])
-	cc.Brightness = 0.12
-	cc.Contrast = 0.25
+	cc.Brightness = 0.12 * k
+	cc.Contrast = 0.25 * k
 	cc.Parent = game:GetService("Lighting")
 	local t0 = os.clock()
 	local conn
@@ -266,35 +308,42 @@ local function impact(opts)
 			cc:Destroy()
 			return
 		end
-		local a = imp.shake * (1 - k) ^ 2
+		local a = imp.shake * shakeK * (1 - k) ^ 2
 		cam.CFrame = cam.CFrame * CFrame.new(math.noise(k * 30, 1) * a, math.noise(k * 30, 2) * a, 0)
-		cc.Brightness = 0.12 * (1 - k)
+		cc.Brightness = 0.12 * shakeK * (1 - k)
 		cc.TintColor = Color3.new(1, 1, 1):Lerp(cc.TintColor, 1 - k)
 	end)
 end
 
 -- ----------------------------------------------------------------- API ----
--- target : BasePart (ex. HumanoidRootPart) ou CFrame. opts : { speed, parent, pack, onPhase, shake = false }
+-- target : BasePart (ex. HumanoidRootPart) ou CFrame.
+-- opts : { variant = "Big" | "ChildA" | "ChildB", speed, parent, pack, onPhase, shake = false }
 function Slash.Play(target, opts)
 	opts = opts or {}
 	local origin: CFrame = if typeof(target) == "CFrame" then target else target.CFrame
-	local rootCF = origin * cframeFrom(Config.root)
+	local variant = Config.variants[opts.variant or "Big"] or {}
+	local rootCF = origin * cframeFrom(variant.root or Config.root)
 	local anchor = makeAnchor(rootCF, opts.parent or Workspace)
 	local pack = opts.pack or script -- le dossier Meshes est un enfant de ce ModuleScript
 	local arcs, meshes = {}, {}
+	local mainPS = nil
 	for _, spec in Config.beams do
-		table.insert(arcs, buildBeamArc(anchor, spec))
+		if variantAllows(variant, spec.layer) then
+			local ps = prepareSpec(spec, variant)
+			mainPS = mainPS or ps
+			table.insert(arcs, buildBeamArc(anchor, ps))
+		end
 	end
-	for _, spec in Config.meshes do
+	for _, spec in (if opts.variant and opts.variant ~= "Big" then {} else Config.meshes) do
 		local m = buildMesh(anchor, spec, pack)
 		if m then
 			m.base = rootCF * cframeFrom(spec.cf)
 			table.insert(meshes, m)
 		end
 	end
-	local emitters = buildEmitters(anchor, Config.beams[1])
-	local lights = buildLights(anchor, Config.beams[1])
-	local speed = opts.speed or 1
+	local emitters = buildEmitters(anchor, mainPS, variant)
+	local lights = buildLights(anchor, mainPS)
+	local speed = (opts.speed or 1) * (variant.speed or 1)
 	local t0 = os.clock()
 	local lastPhase = nil
 	local impacted = false
@@ -318,7 +367,7 @@ function Slash.Play(target, opts)
 		fireEmitters(emitters, t)
 		if not impacted and t >= Config.flash.at - Config.flash.width then
 			impacted = true
-			impact(opts)
+			impact(opts, variant.shake or 1)
 		end
 		if t >= Config.duration then
 			conn:Disconnect()
@@ -343,6 +392,84 @@ function Slash.Play(target, opts)
 			anchor:Destroy()
 		end,
 	}
+end
+
+-- ------------------------------------------------------------- combo ----
+-- Joue l'animation R6 du combo et déclenche chaque VFX sur son KeyframeMarker :
+--   Slash1 -> petit slash horizontal (ChildA), Slash2 -> petit slash montant (ChildB),
+--   BigSlash -> le gros V11. Les marqueurs sont placés un peu AVANT l'impact (voir r6.py)
+--   pour que la phase de tracé de la VFX tombe pile sur la frame du coup.
+-- opts : { animationId = "rbxassetid://..." (sinon KeyframeSequence du pack, Studio uniquement), speed, shake }
+function Slash.PlayCombo(character: Model, opts)
+	opts = opts or {}
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	local hrp = character:FindFirstChild("HumanoidRootPart")
+	assert(hum and hrp, "PlayCombo : il faut un Humanoid et un HumanoidRootPart")
+	if hum.RigType ~= Enum.HumanoidRigType.R6 then
+		warn("[V11] l'animation du combo est faite pour un rig R6 (RigType actuel : " .. tostring(hum.RigType) .. ")")
+	end
+	local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator")
+	animator.Parent = hum
+	local anim = Instance.new("Animation")
+	if opts.animationId then
+		anim.AnimationId = opts.animationId
+	else
+		local folder = script:FindFirstChild("Animations")
+		local kfs = folder and folder:FindFirstChild(Config.combo.animation)
+		assert(kfs, "KeyframeSequence du combo introuvable dans le pack")
+		-- id temporaire : fonctionne dans Studio (Play / Run). En jeu publié, uploade l'anim et passe animationId.
+		anim.AnimationId = game:GetService("KeyframeSequenceProvider"):RegisterKeyframeSequence(kfs)
+	end
+	local track = animator:LoadAnimation(anim)
+	track.Priority = Enum.AnimationPriority.Action
+	local conns = {}
+	for _, step in Config.combo.steps do
+		table.insert(conns, track:GetMarkerReachedSignal(step.marker):Connect(function()
+			Slash.Play(hrp, { variant = step.variant, speed = opts.speed, shake = opts.shake, parent = opts.parent })
+		end))
+	end
+	table.insert(conns, track.Stopped:Connect(function()
+		for _, c in conns do
+			c:Disconnect()
+		end
+	end))
+	track:Play(0.05, 1, opts.speed or 1)
+	return track
+end
+
+-- Construit un mannequin R6 standard (parties + Motor6D aux C0/C1 de Roblox, données de Config.r6).
+function Slash.BuildR6Dummy(cf: CFrame, parent: Instance?): Model
+	local m = Instance.new("Model")
+	m.Name = "V11_R6Dummy"
+	local parts = {}
+	for name, size in Config.r6.parts do
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = Vector3.new(size[1], size[2], size[3])
+		p.CanCollide = false
+		p.Color = if name == "Head" then Color3.fromRGB(30, 28, 28) else Color3.fromRGB(22, 20, 22)
+		p.Transparency = if name == "HumanoidRootPart" then 1 else 0
+		p.Parent = m
+		parts[name] = p
+	end
+	parts.HumanoidRootPart.Anchored = true
+	for _, j in Config.r6.joints do
+		local mo = Instance.new("Motor6D")
+		mo.Name = j.name
+		mo.Part0, mo.Part1 = parts[j.part0], parts[j.part1]
+		local a, b = j.c0, j.c1
+		mo.C0 = CFrame.new(a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12])
+		mo.C1 = CFrame.new(b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12])
+		mo.Parent = parts[j.part0]
+	end
+	local hum = Instance.new("Humanoid")
+	hum.RigType = Enum.HumanoidRigType.R6
+	hum.Parent = m
+	Instance.new("Animator").Parent = hum
+	m.PrimaryPart = parts.HumanoidRootPart
+	m:PivotTo(cf)
+	m.Parent = parent or Workspace
+	return m
 end
 
 return Slash

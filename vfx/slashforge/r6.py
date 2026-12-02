@@ -1,0 +1,272 @@
+"""Mini-studio d'animation R6 (numpy pur) : rig exact, keyframes, FK, export KeyframeSequence.
+
+Principe repris de l'écosystème Blender <-> Roblox (Cautioned/Blender-Animations-Plugin,
+TK-DZ/Roblox-IK-R15) : une animation Roblox = une KeyframeSequence dont chaque Pose.CFrame
+est le Motor6D.Transform de l'articulation. On calcule ici EXACTEMENT ce que fait le moteur :
+
+    Part1.CFrame = Part0.CFrame * C0 * Transform * C1:Inverse()
+
+avec les C0/C1 standard d'un rig R6. Le même calcul pilote le rendu Blender et l'export :
+ce qu'on voit dans les rendus est ce que l'Animator jouera.
+
+Repère Roblox : X droite, Y haut, -Z avant (LookVector). Angles en degrés.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from xml.sax.saxutils import escape
+
+import numpy as np
+
+
+def cf(x, y, z, *r):
+    m = np.eye(4)
+    m[:3, 3] = (x, y, z)
+    if r:
+        m[:3, :3] = np.array(r, float).reshape(3, 3)
+    return m
+
+
+def angles(rx=0.0, ry=0.0, rz=0.0):
+    """CFrame.Angles(rx, ry, rz) en degrés (= Rx * Ry * Rz, comme Roblox)."""
+    a, b, c = (math.radians(v) for v in (rx, ry, rz))
+    X = np.array([[1, 0, 0], [0, math.cos(a), -math.sin(a)], [0, math.sin(a), math.cos(a)]])
+    Y = np.array([[math.cos(b), 0, math.sin(b)], [0, 1, 0], [-math.sin(b), 0, math.cos(b)]])
+    Z = np.array([[math.cos(c), -math.sin(c), 0], [math.sin(c), math.cos(c), 0], [0, 0, 1]])
+    return X @ Y @ Z
+
+
+def inv(m):
+    r = np.eye(4); R = m[:3, :3]
+    r[:3, :3] = R.T; r[:3, 3] = -R.T @ m[:3, 3]
+    return r
+
+
+# --- rig R6 standard (tailles en studs, C0/C1 des Motor6D d'un R6 de Roblox) ---
+PARTS = {
+    "HumanoidRootPart": (2, 2, 1), "Torso": (2, 2, 1), "Head": (2, 1, 1),
+    "Left Arm": (1, 2, 1), "Right Arm": (1, 2, 1), "Left Leg": (1, 2, 1), "Right Leg": (1, 2, 1),
+}
+_RJ = (-1, 0, 0, 0, 0, 1, 0, 1, 0)
+_RS = (0, 0, 1, 0, 1, 0, -1, 0, 0)
+_LS = (0, 0, -1, 0, 1, 0, 1, 0, 0)
+JOINTS = {  # nom du Motor6D : (Part0, Part1, C0, C1)
+    "RootJoint": ("HumanoidRootPart", "Torso", cf(0, 0, 0, *_RJ), cf(0, 0, 0, *_RJ)),
+    "Neck": ("Torso", "Head", cf(0, 1, 0, *_RJ), cf(0, -0.5, 0, *_RJ)),
+    "Right Shoulder": ("Torso", "Right Arm", cf(1, 0.5, 0, *_RS), cf(-0.5, 0.5, 0, *_RS)),
+    "Left Shoulder": ("Torso", "Left Arm", cf(-1, 0.5, 0, *_LS), cf(0.5, 0.5, 0, *_LS)),
+    "Right Hip": ("Torso", "Right Leg", cf(1, -1, 0, *_RS), cf(0.5, 1, 0, *_RS)),
+    "Left Hip": ("Torso", "Left Leg", cf(-1, -1, 0, *_LS), cf(-0.5, 1, 0, *_LS)),
+}
+ORDER = ["RootJoint", "Neck", "Right Shoulder", "Left Shoulder", "Right Hip", "Left Hip"]
+SHORT = {"Root": "RootJoint", "Neck": "Neck", "RS": "Right Shoulder", "LS": "Left Shoulder",
+         "RH": "Right Hip", "LH": "Left Hip"}
+
+
+def transform_for(joint: str, rx=0.0, ry=0.0, rz=0.0, t=(0.0, 0.0, 0.0)) -> np.ndarray:
+    """Transform du Motor6D pour une rotation exprimée dans le repère de Part0 (intuitif).
+
+    Ex. bras : rx > 0 lève le bras vers l'avant, rz > 0 l'écarte vers la droite du perso.
+    Pour une rotation R autour du pivot (position de C0) : Transform = Rc0ᵀ · R · Rc0.
+    `t` : translation dans le repère de Part0 (sert au RootJoint : accroupi, élan).
+    """
+    Rc0 = JOINTS[joint][2][:3, :3]
+    m = np.eye(4)
+    m[:3, :3] = Rc0.T @ angles(rx, ry, rz) @ Rc0
+    m[:3, 3] = Rc0.T @ np.array(t, float)
+    return m
+
+
+def fk(transforms: dict, hrp: np.ndarray) -> dict:
+    """CFrame monde de chaque partie (cinématique directe, exactement comme le moteur)."""
+    world = {"HumanoidRootPart": hrp}
+    for j in ORDER:
+        p0, p1, c0, c1 = JOINTS[j]
+        world[p1] = world[p0] @ c0 @ transforms.get(j, np.eye(4)) @ inv(c1)
+    return world
+
+
+# --------------------------------------------------------------- keyframes --
+def _quat(R):
+    w = math.sqrt(max(0.0, 1 + R[0, 0] + R[1, 1] + R[2, 2])) / 2
+    x = math.copysign(math.sqrt(max(0.0, 1 + R[0, 0] - R[1, 1] - R[2, 2])) / 2, R[2, 1] - R[1, 2])
+    y = math.copysign(math.sqrt(max(0.0, 1 - R[0, 0] + R[1, 1] - R[2, 2])) / 2, R[0, 2] - R[2, 0])
+    z = math.copysign(math.sqrt(max(0.0, 1 - R[0, 0] - R[1, 1] + R[2, 2])) / 2, R[1, 0] - R[0, 1])
+    q = np.array([w, x, y, z]); return q / np.linalg.norm(q)
+
+
+def _mat(q):
+    w, x, y, z = q
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def _slerp(a, b, t):
+    d = float(np.dot(a, b))
+    if d < 0:
+        b, d = -b, -d
+    if d > 0.9995:
+        q = a + t * (b - a); return q / np.linalg.norm(q)
+    th = math.acos(d)
+    return (math.sin((1 - t) * th) * a + math.sin(t * th) * b) / math.sin(th)
+
+
+EASE = {
+    "linear": lambda x: x,
+    "out": lambda x: 1 - (1 - x) ** 3,             # coup qui part sec puis freine (slash)
+    "in": lambda x: x ** 3,                         # armé qui accélère
+    "inout": lambda x: 3 * x * x - 2 * x ** 3,
+    "snap": lambda x: 1 - (1 - x) ** 5,             # coup ultra sec (anime / battlegrounds)
+}
+
+
+@dataclass
+class Key:
+    t: float
+    pose: dict                    # {"RS": (rx, ry, rz), "Root": (rx, ry, rz, tx, ty, tz), ...}
+    ease: str = "inout"           # easing du segment qui ARRIVE à cette clé
+    marker: str | None = None     # KeyframeMarker (déclencheur de VFX)
+
+
+@dataclass
+class Animation:
+    name: str
+    keys: list
+    fps: int = 30
+    loop: bool = False
+    meta: dict = field(default_factory=dict)
+
+    @property
+    def length(self):
+        return self.keys[-1].t
+
+    def _tf(self, key: Key, joint_short: str):
+        v = key.pose.get(joint_short, (0, 0, 0))
+        j = SHORT[joint_short]
+        return transform_for(j, *v[:3], t=tuple(v[3:6]) if len(v) > 3 else (0, 0, 0))
+
+    def sample(self, t: float) -> dict:
+        """Transforms de chaque Motor6D à l'instant t (slerp + easing par segment)."""
+        ks = self.keys
+        t = min(max(t, ks[0].t), ks[-1].t)
+        i = max(0, min(len(ks) - 2, next((k for k in range(len(ks) - 1) if ks[k + 1].t >= t), len(ks) - 2)))
+        a, b = ks[i], ks[i + 1]
+        u = 0.0 if b.t <= a.t else EASE[b.ease]((t - a.t) / (b.t - a.t))
+        out = {}
+        for js in SHORT:
+            ma, mb = self._tf(a, js), self._tf(b, js)
+            q = _slerp(_quat(ma[:3, :3]), _quat(mb[:3, :3]), u)
+            m = np.eye(4); m[:3, :3] = _mat(q); m[:3, 3] = ma[:3, 3] + (mb[:3, 3] - ma[:3, 3]) * u
+            out[SHORT[js]] = m
+        return out
+
+    def markers(self):
+        """(temps, nom) des marqueurs, AVANCÉS de la « lead » de leur VFX (voir COMBO_VFX)."""
+        lead = {m: l for m, _, l in COMBO_VFX}
+        return [(round(k.t - lead.get(k.marker, 0.0), 4), k.marker) for k in self.keys if k.marker]
+
+
+# ------------------------------------------------------------------ export --
+def _cf_xml(name, m):
+    p = m[:3, 3]; R = m[:3, :3]
+    rs = "".join(f"<R{i}{j}>{R[i, j]:.6f}</R{i}{j}>" for i in range(3) for j in range(3))
+    return f'<CoordinateFrame name="{name}"><X>{p[0]:.6f}</X><Y>{p[1]:.6f}</Y><Z>{p[2]:.6f}</Z>{rs}</CoordinateFrame>'
+
+
+_REF = [0]
+
+
+def _ref():
+    _REF[0] += 1
+    return f"RBXKF{_REF[0]:06d}"
+
+
+def _pose(name, m, children, weight=1.0):
+    props = (f'<string name="Name">{escape(name)}</string>{_cf_xml("CFrame", m)}'
+             f'<token name="EasingDirection">0</token><token name="EasingStyle">0</token>'
+             f'<float name="Weight">{weight}</float>')
+    return f'<Item class="Pose" referent="{_ref()}"><Properties>{props}</Properties>{"".join(children)}</Item>'
+
+
+def keyframe_sequence_item(anim: Animation, priority: int = 2) -> str:
+    """KeyframeSequence « cuite » à anim.fps (easing Linear entre images : robuste, sans ambiguïté
+    d'enum d'easing). Hiérarchie R6 : HumanoidRootPart > Torso > Head / bras / jambes.
+    priority : AnimationPriority (2 = Action).
+    """
+    frames = []
+    n = int(round(anim.length * anim.fps))
+    marks = {round(t * anim.fps): name for t, name in anim.markers()}
+    for f in range(n + 1):
+        t = f / anim.fps
+        tr = anim.sample(t)
+        limbs = [_pose(p1, tr[j], []) for j in ORDER[1:] for p1 in [JOINTS[j][1]]]
+        torso = _pose("Torso", tr["RootJoint"], limbs)
+        hrp = _pose("HumanoidRootPart", np.eye(4), [torso], weight=0.0)
+        kids = [hrp]
+        if f in marks:
+            kids.append(f'<Item class="KeyframeMarker" referent="{_ref()}"><Properties>'
+                        f'<string name="Name">{escape(marks[f])}</string><string name="Value"></string>'
+                        f'</Properties></Item>')
+        frames.append(f'<Item class="Keyframe" referent="{_ref()}"><Properties><string name="Name">Keyframe</string>'
+                      f'<float name="Time">{t:.5f}</float></Properties>{"".join(kids)}</Item>')
+    props = (f'<string name="Name">{escape(anim.name)}</string><bool name="Loop">{str(anim.loop).lower()}</bool>'
+             f'<token name="Priority">{priority}</token>')
+    return f'<Item class="KeyframeSequence" referent="{_ref()}"><Properties>{props}</Properties>{"".join(frames)}</Item>'
+
+
+# --------------------------------------------------------- chorégraphie ----
+def slash_combo() -> Animation:
+    """Combo « V11 » : garde, petit slash horizontal, petit slash montant, gros slash.
+
+    Règles d'animation pro appliquées : anticipation (armé à l'opposé), coup en « snap »
+    (ease-out très sec), hitstop (clé tenue juste après l'impact), follow-through
+    (le corps continue après la lame), puis retour en garde amorti.
+    """
+    G = dict(Root=(0, -15, 0, 0, -0.25, 0), Neck=(0, 12, 0), RS=(35, 0, 18), LS=(18, 0, -14),
+             RH=(14, 0, 6), LH=(-16, 0, -6))
+    K = [
+        Key(0.00, G),
+        # --- slash 1 : horizontal droite -> gauche
+        Key(0.20, dict(Root=(0, 38, 0, 0, -0.35, 0), Neck=(0, -20, 0), RS=(75, 10, 80), LS=(35, 0, -35),
+                       RH=(20, 0, 10), LH=(-20, 0, -10)), "in"),
+        Key(0.30, dict(Root=(0, -42, 0, 0, -0.4, 0), Neck=(0, 25, 0), RS=(88, 0, -38), LS=(15, 0, -50),
+                       RH=(10, 0, 12), LH=(-25, 0, -12)), "snap", "Slash1"),
+        Key(0.40, dict(Root=(0, -48, 0, 0, -0.4, 0), Neck=(0, 28, 0), RS=(84, 0, -45), LS=(12, 0, -52),
+                       RH=(10, 0, 12), LH=(-25, 0, -12)), "linear"),
+        # --- slash 2 : montant gauche-bas -> droite-haut (revers)
+        Key(0.58, dict(Root=(-8, -55, 0, 0, -0.6, 0), Neck=(5, 30, 0), RS=(20, 0, -55), LS=(30, 0, -20),
+                       RH=(-5, 0, 14), LH=(-30, 0, -14)), "in"),
+        Key(0.68, dict(Root=(6, 30, 0, 0, -0.15, 0), Neck=(-10, -15, 0), RS=(165, 0, 35), LS=(40, 0, -40),
+                       RH=(25, 0, 8), LH=(-10, 0, -8)), "snap", "Slash2"),
+        Key(0.80, dict(Root=(5, 34, 0, 0, -0.15, 0), Neck=(-10, -18, 0), RS=(160, 0, 42), LS=(42, 0, -42),
+                       RH=(25, 0, 8), LH=(-10, 0, -8)), "linear"),
+        # --- gros slash : armé profond (accroupi, épaule loin derrière), puis coupe massive
+        Key(1.12, dict(Root=(12, 62, 0, 0, -1.05, 0.2), Neck=(-8, -38, 0), RS=(55, 20, 100), LS=(55, 0, -25),
+                       RH=(-30, 0, 24), LH=(40, 0, -22)), "inout"),
+        Key(1.22, dict(Root=(14, 66, 0, 0, -1.1, 0.25), Neck=(-8, -40, 0), RS=(58, 25, 108), LS=(58, 0, -25),
+                       RH=(-32, 0, 26), LH=(42, 0, -24)), "linear"),
+        Key(1.34, dict(Root=(16, -72, 0, 0, -0.95, -0.6), Neck=(-10, 40, 0), RS=(96, 0, -70), LS=(62, 0, -62),
+                       RH=(28, 0, 22), LH=(-38, 0, -18)), "snap", "BigSlash"),
+        Key(1.46, dict(Root=(18, -78, 0, 0, -1.0, -0.65), Neck=(-10, 44, 0), RS=(92, 0, -78), LS=(60, 0, -66),
+                       RH=(28, 0, 22), LH=(-38, 0, -18)), "linear"),   # hitstop : on tient
+        Key(1.80, dict(Root=(10, -88, 0, 0, -0.85, -0.5), Neck=(-6, 48, 0), RS=(62, 0, -92), LS=(40, 0, -55),
+                       RH=(24, 0, 18), LH=(-30, 0, -16)), "out"),      # follow-through
+        Key(2.40, G, "inout"),
+    ]
+    # Convention Roblox : ry > 0 sur le RootJoint/Neck tourne le perso vers SA GAUCHE.
+    # La chorégraphie ci-dessus est écrite « ry > 0 = vers la droite » (plus lisible) : on inverse.
+    for k in K:
+        k.pose = {j: ((v[0], -v[1]) + tuple(v[2:])) if j in ("Root", "Neck") else v for j, v in k.pose.items()}
+    return Animation("V11_SlashCombo_R6", K, meta={"guard": G})
+
+
+# --- VFX déclenchées par les marqueurs (variants du même Asset Pack) ---
+COMBO_VFX = [
+    # marqueur, variant, avance (s) : la VFX démarre un peu AVANT l'impact pour que sa phase de tracé
+    # (draw ~0.10 s après son début) tombe pile sur la frame du coup
+    ("Slash1", "ChildA", 0.10),
+    ("Slash2", "ChildB", 0.10),
+    ("BigSlash", "Big", 0.10),
+]

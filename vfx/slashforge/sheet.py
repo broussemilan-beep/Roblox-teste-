@@ -145,10 +145,10 @@ def compose(shots: dict, tex: dict, meshes: dict, stats: dict, title: str, out_p
         x0 = 836 + c * 233; y0 = 40 + r * 177
         S.image(sh(k), x0, y0, x0 + 222, y0 + 165, lab)
     # -- séquence
-    S.panel(6, 402, 960, 560, "Séquence d'Animation", "(Timing : ~0.95s · style battlegrounds)")
-    seq = [("seq_1", "1 · Anticipation", "(0.00 – 0.10s)"), ("seq_2", "2 · Départ", "(0.10 – 0.18s)"),
-           ("seq_3", "3 · Expansion", "(0.18 – 0.32s)"), ("seq_4", "4 · Pic / Impact", "(0.32 – 0.55s)"),
-           ("seq_5", "5 · Dissipation", "(0.55 – 0.95s)")]
+    S.panel(6, 402, 960, 560, "Combo Animé R6", "(2 slashs enfants → gros slash · ~2.4s)")
+    seq = [("seq_1", "1 · Slash enfant A", "(0.30s)"), ("seq_2", "2 · Slash enfant B", "(0.68s)"),
+           ("seq_3", "3 · Armé", "(1.15s)"), ("seq_4", "4 · Gros Slash", "(1.34s)"),
+           ("seq_5", "5 · Follow-through", "(1.75s)")]
     for i, (k, lab, sub) in enumerate(seq):
         x0 = 14 + i * 188
         S.image(sh(k), x0, 430, x0 + 172, 515, lab, sub)
@@ -192,12 +192,12 @@ def compose(shots: dict, tex: dict, meshes: dict, stats: dict, title: str, out_p
             fit="contain", border=False)
     # -- structure
     S.panel(924, 720, 1148, 1000, "Structure Roblox (Asset Pack)")
-    tree = ["+ V11_SlashEvolution (ModuleScript)", "   + Meshes", "       Mesh_Main  .obj/.fbx", "       Mesh_Flow",
-            "       Mesh_Dark", "   + Textures", "       TX_Slash_Strip / Flow", "       TX_Fire_Main (4×4 anim)",
-            "       TX_Mass / Smoke_Strip", "       TX_Ember (4×4 random)", "   + Modules", "       Config (généré)",
+    tree = ["+ V11_SlashEvolution (ModuleScript)", "   + Meshes", "       Mesh_Main  .obj/.fbx",
+            "       Mesh_Flow · Mesh_Dark", "   + Textures", "       TX_Slash_Strip / Flow", "       TX_Fire_Main (4×4 anim)",
+            "       TX_Mass / Smoke_Strip", "       TX_Ember (4×4 random)", "   + Animations", "       V11_SlashCombo_R6", "   + Modules", "       Config (généré)",
             "       SlashTimeline · ArcMath", "   + ParticleEmitters", "       Embers · Sparks · Smoke · FireBurst"]
     for i, line in enumerate(tree):
-        S.text(934, 748 + i * 16.3, line, 10.5, "Medium" if "+ " in line else "Regular", TXT if "+ " in line else DIM)
+        S.text(934, 746 + i * 15.2, line, 10.5, "Medium" if "+ " in line else "Regular", TXT if "+ " in line else DIM)
     # -- in-game + infos
     S.panel(1154, 720, 1532, 900, "Aperçu In-Game (Échelle Réelle)")
     S.image(sh("ingame"), 1166, 748, 1520, 890, border=False)

@@ -257,75 +257,108 @@ def build_stage(cfg):
     fill = link(bpy.context.object, col); fill.data.energy = cfg.get("fill_energy", 120)
     fill.data.size = 10; fill.data.color = (0.75, 0.8, 1.0)
     fill.rotation_euler = (math.radians(-35), math.radians(15), math.radians(180))
+    # lumière de découpe (rim) derrière le perso + petite clé froide : il se lit même hors des flashs
+    bpy.ops.object.light_add(type="AREA", location=(-3, 9, 9))
+    rim = link(bpy.context.object, col); rim.data.energy = cfg.get("rim_energy", 900); rim.data.size = 4
+    rim.data.color = (1.0, 0.85, 0.8)
+    rim.rotation_euler = (Vector((0, 0, 3.5)) - rim.location).to_track_quat("-Z", "Y").to_euler()
+    bpy.ops.object.light_add(type="AREA", location=(7, -9, 8))
+    key = link(bpy.context.object, col); key.data.energy = cfg.get("key_energy", 250); key.data.size = 6
+    key.data.color = (0.8, 0.85, 1.0)
+    key.rotation_euler = (Vector((0, 0, 3)) - key.location).to_track_quat("-Z", "Y").to_euler()
     return floor
 
 
-def build_character(cfg):
-    """Avatar bloc (gabarit R15 approximatif, studs) : tenue sombre, cheveux blancs en pics, katana."""
+C_R2B = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))   # Roblox -> Blender
+C_B2R = C_R2B.inverted()
+
+
+def r2b(v):
+    """Vecteur Roblox (x, y, z) -> Blender (x, -z, y)."""
+    return Vector((v[0], -v[2], v[1]))
+
+
+def build_r6(cfg):
+    """Avatar R6 (6 parties aux tailles Roblox) + accessoires (cheveux, X rouge, yeux, katana).
+
+    Chaque partie a son origine au centre de la partie Roblox : on la place ensuite avec
+    matrix_world = C_R2B · CFrame_Roblox · C_B2R (voir pose_r6). Les accessoires sont des enfants.
+    """
+    from . import r6 as R6
     col = collection("Character")
-    root = bpy.data.objects.new("Avatar", None); col.objects.link(root)
-    cloth = solid_material("M_Cloth", (0.010, 0.009, 0.010), 0.55)
+    cloth = solid_material("M_Cloth", (0.035, 0.032, 0.034), 0.55)
+    cloth2 = solid_material("M_Cloth2", (0.06, 0.055, 0.058), 0.6)
     skin = solid_material("M_Face", (0.01, 0.01, 0.01), 0.5)
     hair = solid_material("M_Hair", (0.95, 0.95, 0.97), 0.4, 0, (1.0, 0.92, 0.88), 0.12)
     steel = solid_material("M_Blade", (0.6, 0.6, 0.62), 0.2, 1.0)
     edge = solid_material("M_BladeGlow", (1, 0.4, 0.1), 0.3, 0, (1.0, 0.45, 0.08), 25.0)
     accent = solid_material("M_Accent", (0.09, 0.012, 0.012), 0.6)
+    mark = solid_material("M_Mark", (0.3, 0.0, 0.0), 0.5, 0, (1.0, 0.06, 0.02), 18.0)
+    parts = {}
+    mats = {"Torso": cloth, "Left Arm": cloth2, "Right Arm": cloth2, "Left Leg": cloth, "Right Leg": cloth}
+    for name, (sx, sy, sz) in R6.PARTS.items():
+        if name == "HumanoidRootPart":
+            continue
+        if name == "Head":
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=0.62, segments=24, ring_count=12)
+            o = link(bpy.context.object, col); o.scale = (1.0, 1.0, 0.95)
+            bpy.ops.object.transform_apply(scale=True); o.data.materials.append(skin)
+        else:
+            bpy.ops.mesh.primitive_cube_add(size=1)
+            o = link(bpy.context.object, col); o.scale = (sx, sz, sy)
+            bpy.ops.object.transform_apply(scale=True)
+            bev = o.modifiers.new("bev", "BEVEL"); bev.width = 0.06; bev.segments = 2
+            o.data.materials.append(mats[name])
+        o.name = name; parts[name] = o
 
-    def box(name, size, loc, mat, rot=(0, 0, 0), parent=root):
-        bpy.ops.mesh.primitive_cube_add(size=1, location=loc, rotation=rot)
-        o = link(bpy.context.object, col); o.name = name; o.scale = size
-        bpy.ops.object.transform_apply(scale=True)
-        bev = o.modifiers.new("bev", "BEVEL"); bev.width = 0.06; bev.segments = 2
-        o.data.materials.append(mat); o.parent = parent
+    def attach(part, obj, loc_r, rot_euler_b=(0, 0, 0)):
+        obj.parent = parts[part]; obj.matrix_parent_inverse = Matrix.Identity(4)
+        obj.location = r2b(loc_r); obj.rotation_euler = rot_euler_b
+        return obj
+
+    def cube(name, dims_b, mat):
+        bpy.ops.mesh.primitive_cube_add(size=1)
+        o = link(bpy.context.object, col); o.name = name; o.scale = dims_b
+        bpy.ops.object.transform_apply(scale=True); o.data.materials.append(mat)
         return o
 
-    # posture de garde basse, légèrement accroupi, de trois-quarts dos
-    box("LowerTorso", (2, 1, 0.8), (0, 0, 2.3), cloth)
-    box("UpperTorso", (2, 1.05, 1.4), (0, 0.05, 3.35), cloth, (math.radians(10), 0, 0))
-    box("LeftLeg", (0.95, 1, 2.1), (-0.55, -0.25, 1.05), cloth, (math.radians(-18), 0, 0))
-    box("RightLeg", (0.95, 1, 2.1), (0.6, 0.35, 1.0), cloth, (math.radians(22), 0, 0))
-    box("LeftArm", (0.9, 0.9, 2.0), (-1.45, 0.3, 3.1), cloth, (math.radians(35), math.radians(-10), 0))
-    rarm = box("RightArm", (0.9, 0.9, 2.0), (1.55, 0.45, 3.2), cloth, (math.radians(70), 0, math.radians(-55)))
-    box("Scarf", (2.1, 1.15, 0.35), (0, 0.05, 4.1), accent)
-    mark = solid_material("M_Mark", (0.3, 0.0, 0.0), 0.5, 0, (1.0, 0.06, 0.02), 18.0)
-    for sgn in (-1, 1):   # X rouge lumineux sur le torse + yeux
-        box(f"MarkX{sgn}", (0.14, 0.06, 1.15), (0, 0.6, 3.35), mark, (math.radians(10), math.radians(38 * sgn), 0))
-        box(f"Eye{sgn}", (0.2, 0.05, 0.09), (0.25 * sgn, 0.78, 4.8), mark)
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.72, location=(0, 0.1, 4.75), segments=24, ring_count=12)
-    head = link(bpy.context.object, col); head.name = "Head"; head.scale = (1, 1, 0.95)
-    head.data.materials.append(skin); head.parent = root
-    # cheveux : touffe de pics blancs orientés vers l'arrière/haut
+    # écharpe + X rouge lumineux sur le torse (face avant = -Z Roblox = +Y Blender) + yeux
+    attach("Torso", cube("Scarf", (2.1, 1.15, 0.35), accent), (0, 0.85, 0))
+    for sg in (-1, 1):
+        attach("Torso", cube(f"MarkX{sg}", (0.14, 0.06, 1.1), mark), (0, 0.1, -0.53), (0, math.radians(38 * sg), 0))
+        attach("Head", cube(f"Eye{sg}", (0.2, 0.05, 0.09), mark), (0.24 * sg, 0.05, -0.6))
+    # cheveux : pics blancs vers le haut et l'arrière (+Z Roblox)
     rnd = random.Random(cfg.get("seed", 1))
     for i in range(26):
         th = rnd.uniform(0, 2 * math.pi); ph = rnd.uniform(0.15, 1.35)
-        d = Vector((math.cos(th) * math.sin(ph), math.sin(th) * math.sin(ph), math.cos(ph)))
+        d = Vector((math.cos(th) * math.sin(ph), math.sin(th) * math.sin(ph), math.cos(ph)))  # Blender local
         d.y -= 0.25; d.normalize()
-        base = Vector((0, 0.1, 4.85)) + d * 0.55
-        bpy.ops.mesh.primitive_cone_add(vertices=5, radius1=rnd.uniform(0.22, 0.34), depth=rnd.uniform(0.55, 0.95),
-                                        location=base + d * 0.25)
-        c = link(bpy.context.object, col); c.name = f"Hair{i:02d}"
+        bpy.ops.mesh.primitive_cone_add(vertices=5, radius1=rnd.uniform(0.2, 0.32), depth=rnd.uniform(0.55, 0.95))
+        c = link(bpy.context.object, col); c.name = f"Hair{i:02d}"; c.data.materials.append(hair)
+        c.parent = parts["Head"]; c.matrix_parent_inverse = Matrix.Identity(4)
+        c.location = Vector((0, 0, 0.15)) + d * 0.78
         c.rotation_euler = d.to_track_quat("Z", "Y").to_euler()
-        c.data.materials.append(hair); c.parent = root
-    # katana tenu main droite, pointé vers l'avant-droite, bas
-    hand = Vector((2.6, 1.55, 2.55))
-    tip_dir = Vector(cfg.get("sword_dir", (0.82, -0.45, -0.22))).normalized()
-    blade_len = 4.6
-    mid = hand + tip_dir * (blade_len / 2 + 0.4)
-    bpy.ops.mesh.primitive_cube_add(size=1, location=mid)
-    bl = link(bpy.context.object, col); bl.name = "Blade"
-    bl.scale = (0.06, 0.16, blade_len)
-    bl.rotation_euler = tip_dir.to_track_quat("Z", "Y").to_euler()
-    bl.data.materials.append(steel); bl.parent = root
-    bpy.ops.mesh.primitive_cube_add(size=1, location=mid + Vector((0, 0, -0.06)))
-    eg = link(bpy.context.object, col); eg.name = "BladeEdge"
-    eg.scale = (0.05, 0.05, blade_len * 0.98)
-    eg.rotation_euler = bl.rotation_euler; eg.data.materials.append(edge); eg.parent = root
-    bpy.ops.mesh.primitive_cylinder_add(radius=0.09, depth=1.1, location=hand)
-    h = link(bpy.context.object, col); h.name = "Hilt"
-    h.rotation_euler = bl.rotation_euler; h.data.materials.append(cloth); h.parent = root
-    root.rotation_euler = (0, 0, math.radians(cfg.get("avatar_yaw", 0.0)))
-    root.location = Vector(cfg.get("avatar_loc", (0, 0, 0)))
-    return root
+    # katana : poignée dans la main, lame dans le PROLONGEMENT du bras, inclinée vers l'avant
+    # (comme une vraie prise : quand le bras balaie, la lame balaie plus loin au lieu de pointer au ciel)
+    d_r = Vector((0.0, -1.0, -0.65)).normalized()               # direction de la lame (local bras, Roblox)
+    hand = Vector((0.0, -1.0, 0.0))
+    q = r2b(d_r).to_track_quat("Y", "Z").to_euler()
+    for nm, dims, mat_, off in (("Blade", (0.07, 4.6, 0.24), steel, 2.75), ("BladeEdge", (0.05, 4.5, 0.05), edge, 2.75),
+                                ("Hilt", (0.16, 1.1, 0.16), cloth2, 0.05), ("Guard", (0.45, 0.08, 0.35), accent, 0.62)):
+        o = attach("Right Arm", cube(nm, dims, mat_), tuple(hand + d_r * off), q)
+        if nm == "BladeEdge":
+            o.location += r2b(Vector((0, 0, 0))) + Vector((0, 0, 0))
+    return parts
+
+
+def pose_r6(parts, transforms: dict, hrp_r=None):
+    """Applique les Motor6D.Transform (dict) au rig : même FK que le moteur Roblox."""
+    from . import r6 as R6
+    hrp = hrp_r if hrp_r is not None else R6.cf(0, 3, 0)
+    world = R6.fk(transforms, hrp)
+    for name, o in parts.items():
+        o.matrix_world = C_R2B @ Matrix(world[name].tolist()) @ C_B2R
+    bpy.context.view_layer.update()
 
 
 # ------------------------------------------------------------------- VFX ----
@@ -333,13 +366,19 @@ def build_character(cfg):
 class SlashVFX:
     """Construit les 6 couches de la VFX à partir du preset et les pilote dans le temps."""
 
-    def __init__(self, preset: dict, tex: dict):
-        self.p = preset; self.tex = tex
-        self.root = bpy.data.objects.new("VFX_Root", None)
-        self.col = collection("VFX")
+    def __init__(self, preset: dict, tex: dict, variant: dict | None = None, name: str = "Big"):
+        preset = G.apply_variant(preset, variant)
+        self.p = preset; self.tex = tex; self.name = name
+        self.variant = variant or {}
+        self.speed = self.variant.get("speed", 1.0)
+        self.start = 0.0                       # instant (s) de déclenchement dans le combo
+        self.root = bpy.data.objects.new(f"VFX_Root_{name}", None)
+        self.col = collection(f"VFX_{name}")
         self.col.objects.link(self.root)
         self.root.location = Vector(preset["root"]["location"])
         self.root.rotation_euler = Euler([math.radians(a) for a in preset["root"]["rotation_deg"]])
+        sc = self.variant.get("scale", 1.0)
+        self.root.scale = (sc, sc, sc)
         self.layers: dict[str, list] = {k: [] for k in TL.LAYERS}  # couche -> [(obj, mat, base_scale)]
         self.meshes: dict[str, list] = {}
 
@@ -452,8 +491,12 @@ class SlashVFX:
                 parent_inv = o.parent.matrix_world.inverted().to_3x3().to_4x4()
                 o.rotation_euler = (parent_inv @ mw).to_euler()
 
+    def set_combo_time(self, T: float, only=None):
+        """Temps GLOBAL du combo -> temps local de cette VFX (départ + vitesse propres)."""
+        self.set_time((T - self.start) * self.speed, only)
+
     def set_time(self, t: float, only=None):
-        """Applique l'état de la timeline (TL) à l'instant t."""
+        """Applique l'état de la timeline (TL) à l'instant t (temps local de la VFX)."""
         for layer, items in self.layers.items():
             st = TL.layer_state(layer, t)
             vis = only is None or layer in only

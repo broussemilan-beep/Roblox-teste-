@@ -43,6 +43,9 @@ def find_blender():
     sys.exit("Blender introuvable : installe Blender 4.5 LTS ou définis BLENDER=/chemin/vers/blender")
 
 
+COMBO_STILLS = (0.36, 0.74, 1.15, 1.44, 1.78)   # slash A, slash B, armé, gros slash, follow-through
+
+
 def shots(quick: bool):
     th = [480, 270] if quick else [640, 360]
     ts = 12 if quick else 24
@@ -52,8 +55,9 @@ def shots(quick: bool):
     out = [dict(name="hero", camera="hero", t=0.42, **hero)]
     for k in ("front", "back", "left", "right", "top", "bottom"):
         out.append(dict(name=f"view_{k}", camera=k, t=0.42, res=th, samples=ts, no_floor=(k == "bottom")))
-    for i, t in enumerate((0.07, 0.15, 0.25, 0.40, 0.70)):
-        out.append(dict(name=f"seq_{i + 1}", camera="seq", t=t, res=th, samples=ts))
+    # séquence = le COMBO animé (perso R6 + 2 petits slashs + gros slash), aux instants clés
+    for i, T in enumerate(COMBO_STILLS):
+        out.append(dict(name=f"seq_{i + 1}", camera="combo", combo_t=T, res=th, samples=ts))
     out += [L("layer_L1", ["L1_Main"]), L("layer_L2", ["L2_Fire"]), L("layer_L3", ["L3_Fiber"]),
             L("layer_L4", ["L4_Dark"], world=[0.20, 0.17, 0.16], no_floor=True),
             L("layer_L5", ["L5_Smoke"]), L("layer_L6", ["L6_Embers"]), L("layer_all", None)]
@@ -98,9 +102,10 @@ def main():
         sl = shots(a.quick)
         anim = []
         if not a.no_anim and not a.only:
-            n = int(round(TL.DURATION * a.fps)) + 1
-            anim = [dict(name=f"anim_{i:03d}", camera="hero", t=i / a.fps, res=[480, 270] if a.quick else [720, 405],
-                         samples=8 if a.quick else 16) for i in range(n)]
+            from slashforge import r6 as R6
+            n = int(round((R6.slash_combo().length + 0.2) * a.fps)) + 1      # tout le combo + petite fin
+            anim = [dict(name=f"anim_{i:03d}", camera="combo", combo_t=i / a.fps,
+                         res=[480, 270] if a.quick else [720, 405], samples=8 if a.quick else 14) for i in range(n)]
             sl += anim
         if a.only:
             sl = [s for s in sl if s["name"] in a.only]
@@ -129,6 +134,7 @@ def main():
     name = preset["name"]
     RX.write_rbxmx(name, LUAU_DIR, os.path.join(out, name + ".rbxmx"))
     RX.write_test_place(name, LUAU_DIR, DEMO_DIR, os.path.join(out, name + "_TestPlace.rbxlx"))
+    RX.write_animation_rbxmx(os.path.join(out, "V11_SlashCombo_R6.rbxmx"))
     beams = sum(b["segments"] for b in cfg["beams"])
     tris = sum(m.get("tris", 0) for m in manifest.get("meshes", {}).values())
     print(f"      {len(cfg['beams'])} arcs -> {beams} Beams, {len(cfg['emitters'])} émetteurs, meshes {tris} tris")
@@ -143,7 +149,7 @@ def main():
     if frames:
         from PIL import Image
         ims = [Image.open(manifest["shots"][k]).convert("RGB") for k in frames]
-        ims += [ims[-1]] * 6                     # petite pause avant de boucler
+        ims += [ims[-1]] * 8                     # petite pause avant de boucler
         gif = os.path.join(out, name + "_anim.gif")
         ims[0].save(gif, save_all=True, append_images=ims[1:], duration=int(1000 / a.fps), loop=0, optimize=True)
         slow = os.path.join(out, name + "_anim_x025.gif")   # ralenti x0.25 pour lire les 5 phases

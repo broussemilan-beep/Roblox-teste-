@@ -17,6 +17,7 @@ from xml.sax.saxutils import escape
 
 import numpy as np
 
+from . import r6 as R6
 from . import timeline as TL
 
 C = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], dtype=float)  # Blender -> Roblox
@@ -154,7 +155,33 @@ def build_config(preset: dict, arcs: list, meshes_info: dict, assets: dict, hrp_
         "lights": {"count": preset.get("lights", {}).get("count", 0), "across": 0.35, "range": 14,
                    "brightness": 2.2, "color": preset.get("lights", {}).get("color", [1, 0.36, 0.08])},
         "assets": all_assets,
+        "variants": build_variants(preset, hrp_height),
+        "combo": {"animation": R6.slash_combo().name,
+                  "steps": [{"marker": m, "variant": v} for m, v, _ in R6.COMBO_VFX]},
+        "r6": r6_rig_data(),
     }
+
+
+def build_variants(preset: dict, hrp_height: float = 3.0) -> dict:
+    """Variantes (petits slashs enfants…) en repère Roblox, relatives au HumanoidRootPart."""
+    out = {}
+    for name, v in preset.get("variants", {"Big": {}}).items():
+        loc = list(v.get("location", preset["root"]["location"])); loc[2] -= hrp_height
+        e = {"root": to_roblox_cf(loc, v.get("rotation_deg", preset["root"]["rotation_deg"])),
+             "scale": v.get("scale", 1.0), "speed": v.get("speed", 1.0), "mirror": bool(v.get("mirror", False)),
+             "shake": round(v.get("scale", 1.0) ** 2, 3), "emitScale": round(min(1.0, v.get("scale", 1.0)), 3)}
+        if v.get("layers"):
+            e["layers"] = list(v["layers"])
+        out[name] = e
+    return out
+
+
+def r6_rig_data() -> dict:
+    """Le rig R6 du studio (tailles + C0/C1) pour construire le même mannequin dans Roblox."""
+    comp = lambda m: [round(float(x), 6) for x in list(m[:3, 3]) + list(m[:3, :3].flatten())]  # noqa: E731
+    return {"parts": {k: list(v) for k, v in R6.PARTS.items()},
+            "joints": [{"name": j, "part0": R6.JOINTS[j][0], "part1": R6.JOINTS[j][1],
+                        "c0": comp(R6.JOINTS[j][2]), "c1": comp(R6.JOINTS[j][3])} for j in R6.ORDER]}
 
 
 def write_config_luau(cfg: dict, path: str) -> str:
@@ -197,12 +224,20 @@ def pack_item(name: str, luau_dir: str) -> str:
               "Optionnel : sans eux, la VFX joue avec les Beams et particules.")
     meshes = _item("Folder", "Meshes", children=[_item("StringValue", "LISEZMOI",
                                                        extra=f'<string name="Value">{escape(readme)}</string>')])
+    anims = '<Item class="Folder" referent="%s"><Properties><string name="Name">Animations</string></Properties>%s</Item>' % (
+        _Ref.next(), R6.keyframe_sequence_item(R6.slash_combo()))
     return _item("ModuleScript", name, rd("init.luau"), [
         _item("ModuleScript", "Config", rd("Config.luau")),
         _item("ModuleScript", "SlashTimeline", rd("SlashTimeline.luau")),
         _item("ModuleScript", "ArcMath", rd("ArcMath.luau")),
-        meshes,
+        meshes, anims,
     ])
+
+
+def write_animation_rbxmx(path: str) -> str:
+    """L'animation seule (KeyframeSequence R6), à importer puis publier depuis l'Animation Editor."""
+    open(path, "w", encoding="utf-8").write(_wrap([R6.keyframe_sequence_item(R6.slash_combo())]))
+    return path
 
 
 def write_rbxmx(name: str, luau_dir: str, path: str) -> str:

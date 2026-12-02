@@ -110,3 +110,58 @@ def expand_arcs(P):
                         "offset": [0, 0, rnd.uniform(*b.get("z", (0, 0)))],
                         "rot": [rnd.uniform(-1, 1) * b.get("tilt", 0), rnd.uniform(-1, 1) * b.get("tilt", 0), 0]})
     return out
+
+
+def mirror_arc_params(prm: dict) -> dict:
+    """Miroir gauche/droite (x -> -x) : un angle a devient 180 - a, le sens du coup s'inverse.
+
+    On ne passe PAS par une échelle négative (qui retourne les normales et casse les billboards) :
+    la géométrie elle-même est générée en miroir, les flammes traînent donc toujours derrière la lame.
+    """
+    out = dict(prm)
+    if "angle_start" in prm:   # les bundles n'ont leurs angles que dans « bundle »
+        out["angle_start"], out["angle_end"] = 180.0 - prm["angle_start"], 180.0 - prm["angle_end"]
+    return out
+
+
+def apply_variant(P: dict, variant: dict | None) -> dict:
+    """Preset d'une VARIANTE (ex. petits slashs enfants) : couches gardées, miroir, racine, échelle.
+
+    variant = {"scale", "location", "rotation_deg", "mirror", "layers", "embers", "speed"} (tout optionnel).
+    L'échelle n'est pas appliquée ici (elle l'est sur la racine) ; on renvoie un nouveau preset.
+    """
+    import copy
+    if not variant:
+        return P
+    Q = copy.deepcopy(P)
+    layers = variant.get("layers")
+    arcs = []
+    for a in Q["arcs"]:
+        if layers and a["layer"] not in layers:
+            continue
+        if variant.get("mirror"):
+            a["params"] = mirror_arc_params(a["params"])
+            if "bundle" in a:
+                b = a["bundle"]
+                b = a["bundle"] = dict(b)
+                b["angle_start"] = sorted(180.0 - x for x in b["angle_start"])
+                b["angle_end"] = sorted(180.0 - x for x in b["angle_end"])
+            off = list(a.get("offset", (0, 0, 0))); off[0] = -off[0]; a["offset"] = off
+            rot = list(a.get("rot", (0, 0, 0))); a["rot"] = [rot[0], -rot[1], -rot[2]]
+        arcs.append(a)
+    Q["arcs"] = arcs
+    Q["root"] = {"location": variant.get("location", P["root"]["location"]),
+                 "rotation_deg": variant.get("rotation_deg", P["root"]["rotation_deg"])}
+    sp = Q["sprites"]
+    if layers and "L6_Embers" not in layers:
+        sp["embers"] = sp["sparks"] = 0
+    elif "embers" in variant:
+        sp["embers"] = variant["embers"]; sp["sparks"] = max(1, variant["embers"] // 4)
+    if layers and "L5_Smoke" not in layers:
+        sp["smoke"] = 0
+    if "lights" in Q:
+        Q["lights"] = dict(Q["lights"]); s = variant.get("scale", 1.0)
+        Q["lights"]["energy"] = Q["lights"]["energy"] * s * s
+        Q["lights"]["count"] = max(2, int(Q["lights"]["count"] * s))
+    Q["_variant"] = variant
+    return Q

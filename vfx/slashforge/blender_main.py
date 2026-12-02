@@ -5,7 +5,9 @@
 job.json : {"preset": ..., "textures": {...}, "out": dossier, "shots": [...], "res": [w,h],
             "samples": n, "export_meshes": bool, "save_blend": bool}
 Chaque shot : {"name", "camera", "t", "only": [couches] | null, "no_character", "no_floor", "dummy",
-               "world": [r,g,b], "mesh_view": {"mesh", "kind"}, "res": [w,h], "samples"}
+               "world": [r,g,b], "mesh_view": {"mesh", "kind"}, "res": [w,h], "samples",
+               "combo_t": temps GLOBAL du combo (perso animé + 2 petits slashs + gros slash)}
+Sans combo_t : « t » est le temps local du gros slash, le perso prend la pose correspondante du combo.
 """
 import json
 import os
@@ -17,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import bpy  # noqa: E402
 
 from slashforge import blender_scene as B  # noqa: E402
+from slashforge import r6 as R6  # noqa: E402
 
 
 def main():
@@ -25,8 +28,19 @@ def main():
     out = job["out"]; os.makedirs(out, exist_ok=True)
     B.reset_scene()
     B.build_stage(preset["stage"])
-    avatar = B.build_character({**preset["stage"], "seed": preset.get("seed", 1)})
-    vfx = B.SlashVFX(preset, job["textures"]).build()
+    rig = B.build_r6({**preset["stage"], "seed": preset.get("seed", 1)})
+    anim = R6.slash_combo()
+    variants = preset.get("variants", {})
+    vfx = B.SlashVFX(preset, job["textures"], variants.get("Big"), "Big").build()
+    instances = {"Big": vfx}
+    for name in variants:
+        if name != "Big":
+            instances[name] = B.SlashVFX(preset, job["textures"], variants[name], name).build()
+    starts = {}
+    for (mt, mname) in anim.markers():
+        for m, var, _ in R6.COMBO_VFX:
+            if m == mname and var in instances:
+                instances[var].start = mt; starts[var] = mt
     w, h = job.get("res", [1280, 720])
     B.setup_render(preset["render"], w, h, job.get("samples", 48))
     mp = os.path.join(out, "manifest.json")      # rendu partiel (--only) : on complète l'existant
@@ -43,10 +57,21 @@ def main():
         sc.cycles.samples = shot.get("samples", job.get("samples", 48))
         cam_cfg = preset["cameras"][shot["camera"]]
         cam = B.camera("Cam", cam_cfg["loc"], cam_cfg["target"], cam_cfg.get("lens", 35))
-        vfx.set_time(shot.get("t", 0.42), shot.get("only"))
-        vfx.face_camera(cam)
+        if "combo_t" in shot:                       # animation : tout le combo au temps global T
+            T = shot["combo_t"]
+            for inst in instances.values():
+                inst.set_combo_time(T, shot.get("only"))
+        else:                                       # plans fixes : gros slash seul, pose assortie
+            T = vfx.start + shot.get("t", 0.42) / vfx.speed
+            vfx.set_time(shot.get("t", 0.42), shot.get("only"))
+            for n, inst in instances.items():
+                if n != "Big":
+                    inst.set_time(-10.0)
+        B.pose_r6(rig, anim.sample(T))
+        for inst in instances.values():
+            inst.face_camera(cam)
         no_char = shot.get("no_character", False)
-        for o in bpy.data.collections["Character"].objects:
+        for o in bpy.data.collections["Character"].objects:  # (perso + accessoires)
             o.hide_render = no_char
         floor.hide_render = shot.get("no_floor", False)
         for o in dummy.objects:
@@ -61,8 +86,12 @@ def main():
             for items in vfx.layers.values():
                 for o, _, _ in items:
                     o.hide_render = True
-            for o, _, _ in getattr(vfx, "lights", []):
-                o.hide_render = True
+            for inst in instances.values():
+                for items in inst.layers.values():
+                    for o, _, _ in items:
+                        o.hide_render = True
+                for o, _, _ in getattr(inst, "lights", []):
+                    o.hide_render = True
         sc.use_nodes = not shot.get("no_glare", False)          # silhouettes : pas de bloom
         sc.render.film_transparent = shot.get("transparent", False)
         path = B.render_to(os.path.join(out, shot["name"] + ".png"))
@@ -77,6 +106,7 @@ def main():
         manifest["meshes"] = B.export_meshes(vfx, os.path.join(out, "meshes"))
     if job.get("save_blend"):
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out, preset["name"] + ".blend"))
+    manifest["combo"] = {"length": anim.length, "markers": anim.markers(), "starts": starts}
     json.dump(manifest, open(os.path.join(out, "manifest.json"), "w"), indent=2)
 
 

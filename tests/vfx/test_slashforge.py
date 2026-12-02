@@ -106,8 +106,46 @@ with tempfile.TemporaryDirectory() as d:
     root = ET.parse(path).getroot()
     classes = [i.get("class") for i in root.iter("Item")]
     check("rbxmx XML valide + ModuleScripts", classes.count("ModuleScript") == 4, classes)
+    check("rbxmx contient l'animation", "KeyframeSequence" in classes)
     refs = [i.get("referent") for i in root.iter("Item")]
     check("rbxmx referents uniques", len(refs) == len(set(refs)))
+
+# --- studio R6 : rig, FK, chorégraphie, export KeyframeSequence ---
+from slashforge import r6 as R6  # noqa: E402
+W = R6.fk({}, R6.cf(0, 3, 0))
+check("R6 repos : tête", np.allclose(W["Head"][:3, 3], [0, 4.5, 0]))
+check("R6 repos : bras droit", np.allclose(W["Right Arm"][:3, 3], [1.5, 3, 0]))
+check("R6 repos : jambe gauche", np.allclose(W["Left Leg"][:3, 3], [-0.5, 1, 0]))
+hand = lambda tr: (lambda w: w["Right Arm"][:3, :3] @ [0, -1, 0] + w["Right Arm"][:3, 3])(R6.fk(tr, R6.cf(0, 3, 0)))  # noqa: E731
+check("RS rx>0 : main vers l'avant (-Z)", hand({"Right Shoulder": R6.transform_for("Right Shoulder", 90)})[2] < -1)
+check("RS rz>0 : main vers la droite (+X)", hand({"Right Shoulder": R6.transform_for("Right Shoulder", 0, 0, 90)})[0] > 2)
+for j in R6.ORDER:   # la conjugaison garde une rotation propre
+    T = R6.transform_for(j, 30, 20, 10)
+    check(f"{j} Transform orthonormé", np.allclose(T[:3, :3] @ T[:3, :3].T, np.eye(3)))
+A = R6.slash_combo()
+names = [m for _, m in A.markers()]
+check("combo : 3 marqueurs dans l'ordre", names == ["Slash1", "Slash2", "BigSlash"], names)
+check("combo : marqueurs avant l'impact", all(t < k.t for (t, _), k in zip(A.markers(), [k for k in A.keys if k.marker])))
+check("combo : commence et finit en garde", np.allclose(A.sample(0)["RootJoint"], A.sample(A.length)["RootJoint"]))
+for k in A.keys[1:-1]:   # continuité de part et d'autre de chaque clé (pas de saut de pose)
+    d = max(np.abs(A.sample(k.t - 1e-4)[j] - A.sample(k.t + 1e-4)[j]).max() for j in R6.ORDER)
+    check(f"combo : continu à t={k.t}", d < 0.02, d)
+kfx = ET.fromstring("<r>" + R6.keyframe_sequence_item(A) + "</r>")
+kfs = kfx.findall(".//Item[@class='Keyframe']")
+check("KeyframeSequence : 1 keyframe / frame à 30 i/s", len(kfs) == int(round(A.length * 30)) + 1, len(kfs))
+times = [float(k.find("Properties/float[@name='Time']").text) for k in kfs]
+check("KeyframeSequence : temps croissants", all(a < b for a, b in zip(times, times[1:])))
+check("KeyframeSequence : 7 poses R6 par keyframe", len(kfs[0].findall(".//Item[@class='Pose']")) == 7)
+check("KeyframeSequence : marqueurs", len(kfx.findall(".//Item[@class='KeyframeMarker']")) == 3)
+cfg2 = RX.build_config(PRESET, arcs, {}, {})
+check("config : variantes enfants", {"ChildA", "ChildB", "Big"} <= set(cfg2["variants"]))
+check("config : enfant B en miroir", cfg2["variants"]["ChildB"]["mirror"] is True)
+check("config : combo -> variantes existantes", all(st["variant"] in cfg2["variants"] for st in cfg2["combo"]["steps"]))
+check("config : rig R6 (6 Motor6D)", len(cfg2["r6"]["joints"]) == 6)
+mp = G.mirror_arc_params({"angle_start": 125, "angle_end": 350})
+check("miroir : sens inversé", mp["angle_start"] == 55 and mp["angle_end"] == -170)
+V = G.apply_variant(PRESET, PRESET["variants"]["ChildA"])
+check("variante : couches filtrées", all(a["layer"] in PRESET["variants"]["ChildA"]["layers"] for a in V["arcs"]))
 
 print(f"{ok} réussis, {ko} échecs")
 sys.exit(1 if ko else 0)

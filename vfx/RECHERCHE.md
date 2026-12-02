@@ -48,3 +48,13 @@ Recherche faite via l'API REST GitHub. Les étoiles sont celles du jour. Les lig
 - **Textures :** viser 1024 px pour la VFX.
 - **Pas de défilement UV** sur MeshPart ni SurfaceAppearance. Le défilement passe par Beam/Trail `TextureSpeed`, par Texture `OffsetStudsU` ou par flipbook.
 - **Glow :** `LightEmission = 1` (additif) et `LightInfluence = 0`. Pour le style TSB, on **baisse** `LightEmission` vers 0,2 afin de garder les couleurs.
+
+## Animation Blender et Roblox (recherche complémentaire, pour le studio R6)
+| Dépôt | ★ | Ce qu'on en retient |
+|---|---|---|
+| Cautioned/Blender-Animations-Plugin ✔ | 128 | Add-on de référence pour importer et exporter des animations entre Blender et Roblox, avec synchro live par un serveur local et des os vus comme des Motor6D. **Modèle du principe : une animation = une `KeyframeSequence` de `Motor6D.Transform`.** |
+| TK-DZ/Roblox-IK-R15 | 28 | rig IK R15 pour Blender, à utiliser avec RbxAnimations |
+| Chrrxs/kimodo-r15-retarget | 10 | retarget BVH vers `KeyframeSequence` `.rbxmx` (R15) |
+| dillydog580/animate-roblox-characters | 57 | skill d'animation R6/R15 sous Blender, avec rigs authentiques |
+
+**Notre choix :** pas de dépendance à un plugin Studio. `r6.py` refait le rig R6 avec les C0/C1 du moteur, en cinématique directe, et écrit lui-même la `KeyframeSequence`. Le même code pose le rendu Blender, donc rendu et jeu ne peuvent pas diverger.

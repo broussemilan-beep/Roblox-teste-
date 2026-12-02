@@ -23,12 +23,50 @@ Prérequis : Blender **4.5 LTS** (`blender` dans le PATH, ou `BLENDER=/chemin`),
 |---|---|
 | `V11_SlashEvolution_sheet.png` | planche « Asset Pack » : héros, 6 vues, séquence, silhouettes, couches, meshes, textures, structure, infos |
 | `V11_SlashEvolution_hero.png` | rendu héros 1920×1080 |
-| `V11_SlashEvolution_anim.gif`, `…_anim_x025.gif` | le coup animé à 24 i/s (et au ralenti ×0,25) : pour juger le timing |
+| `V11_SlashEvolution_anim.gif`, `…_anim_x025.gif` | le **combo animé** (perso R6, 2 slashs enfants, gros slash) à 24 i/s, et au ralenti ×0,25 |
+| `V11_SlashCombo_R6.rbxmx` | l'animation R6 du combo (`KeyframeSequence` et marqueurs) |
 | `textures/*.png` | 10 textures (bandes peintes tuilables, flipbooks 4×4, sprite), toutes ≤ 1024 px et en puissance de 2 |
 | `renders/meshes/*.obj, *.fbx` | `Mesh_Main`, `Mesh_Flow`, `Mesh_Dark` (unités = studs, Y vers le haut) |
 | `V11_SlashEvolution.rbxmx` | le pack à glisser dans Studio (ModuleScript + modules) |
 | `V11_SlashEvolution_TestPlace.rbxlx` | place de test : sol sombre, Bloom ; **E** ou clic = slash, **R** = ralenti ×0.25 |
 | `renders/V11_SlashEvolution.blend` | la scène Blender, ouvrable pour retoucher à la main |
+
+## Studio d'animation R6 (`slashforge/r6.py`)
+
+SlashForge anime aussi le personnage. Le combo **V11** enchaîne garde, petit slash horizontal, petit slash montant (miroir), armé, gros slash et retour en garde, en environ 2,4 s.
+
+- **Rig R6 exact**
+  - 6 parties aux tailles Roblox et Motor6D avec les C0/C1 standard.
+  - La cinématique est celle du moteur : `Part1 = Part0 · C0 · Transform · C1⁻¹`.
+  - Le **même calcul** pose le perso dans Blender et produit l'animation Roblox. Ce que montrent les rendus est ce que l'Animator joue.
+- **Chorégraphie en keyframes** (`slash_combo()`)
+  - Les angles sont exprimés dans le repère du parent, ce qui est intuitif : `rx` lève le bras devant, `rz` l'écarte.
+  - Easings `snap`, `out`, `in`, `inout`.
+  - Règles d'animation pro : anticipation, coup sec, hitstop, follow-through.
+- **Export `KeyframeSequence`**
+  - Cuit à 30 i/s : `vfx/out/V11_SlashCombo_R6.rbxmx`, aussi présent dans le pack (dossier `Animations`).
+  - Trois `KeyframeMarker` : `Slash1`, `Slash2`, `BigSlash`.
+  - Ils sont placés 0,10 s **avant** l'impact pour que la phase de tracé de la VFX tombe pile sur la frame du coup.
+- **VFX enfants** = variantes du même pack (`"variants"` dans le preset) :
+  - `ChildA` (échelle 0,62, horizontal) ;
+  - `ChildB` (échelle 0,62, **miroir** : le coup part dans l'autre sens) ;
+  - `Big`.
+  - Les petits slashs n'ont que les couches L1, L2, L4 et L6, vont 1,4× plus vite et secouent moins la caméra.
+
+En jeu :
+```lua
+Slash.PlayCombo(character)                                   -- animation R6 + VFX déclenchées sur les marqueurs
+Slash.PlayCombo(character, { animationId = "rbxassetid://…" }) -- en jeu publié (anim uploadée)
+Slash.Play(hrp, { variant = "ChildB" })                       -- une variante seule
+Slash.BuildR6Dummy(CFrame.new(0, 3, -14))                     -- mannequin R6 de test
+```
+Sans `animationId`, `PlayCombo` enregistre la `KeyframeSequence` du pack via `KeyframeSequenceProvider`. **Cela ne marche que dans Studio.** Pour un jeu publié, importe `V11_SlashCombo_R6.rbxmx`, publie l'animation depuis l'Animation Editor et passe son id.
+
+Dans la place de test :
+- **E** : combo sur le mannequin R6 ;
+- **F** : combo sur ton perso (avatar R6) ;
+- **G** : gros slash seul ;
+- **R** : ralenti.
 
 ## Brancher dans Roblox (5 étapes)
 1. Ouvre `V11_SlashEvolution_TestPlace.rbxlx`, ou lance `rojo build vfx.project.json -o test.rbxlx`.
@@ -81,5 +119,7 @@ Slash.Play(hrp, { shake = false })                      -- sans tremblement / fl
 - **Le contrôleur Luau n'a pas encore été joué dans Studio.** La timeline et la géométrie sont testées (Python ; spec Luau prête), mais le rendu des Beams et des émetteurs reste à valider à l'œil. Points à vérifier en premier :
   - le sens de `CurveSize1` ;
   - `TextureLength` en mode `Stretch`.
-- Le personnage des rendus est un mannequin bloc. **Aucune animation de personnage** n'est fournie : il faut l'animer dans Roblox (Animation Editor ou Moon Animator) et caler `Slash.Play` sur la frame du coup.
+- **Animation R6 :**
+  - Les easings sont cuits en images linéaires à 30 i/s : pas d'ambiguïté d'enum, mais un fichier plus lourd.
+  - L'anim n'a pas encore été vue dans Studio. Les angles sont validés par les tests de cinématique et par les rendus, mais le ressenti en jeu reste à juger.
 - Ids d'assets à `rbxassetid://0` tant que `assets.json` n'est pas rempli.

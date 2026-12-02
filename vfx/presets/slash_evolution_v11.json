@@ -618,6 +618,19 @@
     2.6
    ],
    "lens": 30
+  },
+  "combo": {
+   "loc": [
+    6.0,
+    -23.0,
+    11.0
+   ],
+   "target": [
+    -1.5,
+    0.0,
+    2.6
+   ],
+   "lens": 30
   }
  },
  "lights": {
@@ -631,5 +644,52 @@
   "radius": 1.5,
   "across": 0.35,
   "z": 1.0
+ },
+ "variants": {
+  "Big": {},
+  "ChildA": {
+   "scale": 0.62,
+   "location": [
+    0.0,
+    0.0,
+    3.7
+   ],
+   "rotation_deg": [
+    6.0,
+    -4.0,
+    -40.0
+   ],
+   "speed": 1.4,
+   "layers": [
+    "L1_Main",
+    "L2_Fire",
+    "L4_Dark",
+    "L6_Embers"
+   ],
+   "embers": 10,
+   "mirror": false
+  },
+  "ChildB": {
+   "scale": 0.62,
+   "location": [
+    0.0,
+    0.0,
+    3.4
+   ],
+   "rotation_deg": [
+    40.0,
+    -35.0,
+    30.0
+   ],
+   "speed": 1.4,
+   "layers": [
+    "L1_Main",
+    "L2_Fire",
+    "L4_Dark",
+    "L6_Embers"
+   ],
+   "embers": 10,
+   "mirror": true
+  }
  }
 }
