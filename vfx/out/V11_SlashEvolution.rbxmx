@@ -1,0 +1,1184 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4"><Item class="ModuleScript" referent="RBX00006"><Properties><string name="Name">V11_SlashEvolution</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- V11 Slash Evolution : contrôleur (ModuleScript « V11_Controller » du pack).
+--
+--   local Slash = require(ReplicatedStorage.VFX.SlashEvolution)
+--   Slash.Play(character.HumanoidRootPart)            -- joue le coup complet (~0.95 s)
+--   Slash.Play(cframe, { speed = 1.2, parent = workspace.FX })
+--
+-- Couches (voir vfx/README.md) :
+--   L1 Lame principale  : Beams additifs chaînés le long de l'arc (TX_Slash_Strip)
+--   L2 Matière de feu   : faisceau de Beams additifs (TX_Flow_Strip)
+--   L3 Fibres           : Beams fins (TX_Decal_Fiber)
+--   L4 Soutien sombre   : Beams alpha (LightEmission 0) DEVANT le feu (ZOffset plus grand), sinon l'additif les efface
+--   L5 Fumée            : ParticleEmitter flipbook 4x4 OneShot
+--   L6 Résidus          : ParticleEmitters (braises 2x2 Random, étincelles)
+--   + MeshParts optionnels (Mesh_Main/Flow/Dark) si tu les importes dans le dossier Meshes du pack.
+--
+-- ⚠ Écrit et vérifié hors Studio (timeline + géométrie testées : tests/vfx). Le « collage » Roblox
+--   (Beams, Emit) n'a pas encore été joué dans Studio : à valider visuellement.
+
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local Config = require(script:WaitForChild("Config"))
+local SlashTimeline = require(script:WaitForChild("SlashTimeline"))
+local ArcMath = require(script:WaitForChild("ArcMath"))
+
+local Slash = {}
+Slash.Config = Config
+
+-- ------------------------------------------------------------ conversions --
+local function v3(p): Vector3
+	return Vector3.new(p.x or p[1], p.y or p[2], p.z or p[3])
+end
+
+local function cframeFrom(m): CFrame
+	-- m = { pos = {x,y,z}, rot = {r00..r22} } (déjà en axes Roblox, calculé par build.py)
+	local r = m.rot
+	return CFrame.new(m.pos[1], m.pos[2], m.pos[3], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9])
+end
+
+local function numberSeq(keys)
+	local kp = {}
+	for _, k in keys do
+		table.insert(kp, NumberSequenceKeypoint.new(k[1], k[2], k[3] or 0))
+	end
+	return NumberSequence.new(kp)
+end
+
+local function colorSeq(keys)
+	local kp = {}
+	for _, k in keys do
+		table.insert(kp, ColorSequenceKeypoint.new(k[1], Color3.new(k[2], k[3], k[4])))
+	end
+	return ColorSequence.new(kp)
+end
+
+-- Applique une table de propriétés « simples » (générée en JSON) à une instance.
+local SEQ_PROPS = { Transparency = true, Size = true, Squash = true, WidthScale = true }
+local function applyProps(inst: Instance, props)
+	for k, v in props do
+		if k == "Color" then
+			inst.Color = colorSeq(v)
+		elseif SEQ_PROPS[k] then
+			inst[k] = numberSeq(v)
+		elseif k == "Lifetime" or k == "Speed" or k == "Rotation" or k == "RotSpeed" then
+			inst[k] = NumberRange.new(v[1], v[2])
+		elseif k == "SpreadAngle" or k == "Acceleration" then
+			inst[k] = if #v == 2 then Vector2.new(v[1], v[2]) else Vector3.new(v[1], v[2], v[3])
+		elseif type(v) == "string" and string.find(v, "^Enum%.") then
+			local _, enumName, item = string.match(v, "^(Enum)%.(%w+)%.(%w+)$")
+			inst[k] = Enum[enumName][item]
+		else
+			inst[k] = v
+		end
+	end
+end
+
+local function asset(name: string): string
+	return Config.assets[name] or "rbxassetid://0"
+end
+
+-- --------------------------------------------------------------- build ----
+local function makeAnchor(cf: CFrame, parent: Instance): BasePart
+	local p = Instance.new("Part")
+	p.Name = Config.name
+	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+	p.Transparency = 1
+	p.Size = Vector3.new(0.2, 0.2, 0.2)
+	p.CFrame = cf
+	p.Parent = parent
+	return p
+end
+
+-- Attachment orienté : X (Axis) = tangente du coup, Y = « haut » local de l'arc.
+local function attachment(anchor: BasePart, arcCF: CFrame, pos, tangent): Attachment
+	local a = Instance.new("Attachment")
+	local p = arcCF * v3(pos)
+	local t = arcCF:VectorToWorldSpace(v3(tangent))
+	local up = arcCF:VectorToWorldSpace(Vector3.yAxis)
+	local z = t:Cross(up)
+	if z.Magnitude < 1e-4 then
+		z = t:Cross(Vector3.xAxis)
+	end
+	up = z.Unit:Cross(t).Unit
+	a.CFrame = CFrame.fromMatrix(p, t.Unit, up)
+	a.Parent = anchor
+	return a
+end
+
+local function buildBeamArc(anchor: BasePart, spec)
+	local arcCF = cframeFrom(spec.cf)
+	local segs = ArcMath.segments(spec.params, spec.segments or 4)
+	local items = {}
+	local atts = {}
+	for i, seg in segs do
+		atts[i] = atts[i] or attachment(anchor, arcCF, seg.p0, seg.t0)
+		atts[i + 1] = attachment(anchor, arcCF, seg.p1, seg.t1)
+		local b = Instance.new("Beam")
+		b.Attachment0, b.Attachment1 = atts[i], atts[i + 1]
+		b.CurveSize0, b.CurveSize1 = seg.curve0, seg.curve1
+		b.Width0, b.Width1 = seg.w0, seg.w1
+		b.Texture = asset(spec.texture)
+		b.TextureMode = Enum.TextureMode.Stretch
+		b.TextureLength = (spec.params.u_tiles or 1) / #segs
+		b.TextureSpeed = spec.textureSpeed or 0
+		b.LightEmission = spec.lightEmission or (if spec.mode == "ALPHA" then 0 else 1)
+		b.LightInfluence = 0
+		b.Brightness = spec.brightness or 1
+		b.Color = colorSeq(spec.color or { { 0, 1, 1, 1 }, { 1, 1, 1, 1 } })
+		b.FaceCamera = spec.faceCamera ~= false
+		b.Segments = spec.beamSegments or 16
+		b.ZOffset = spec.zOffset or 0
+		b.Transparency = NumberSequence.new(1)
+		b.Parent = anchor
+		table.insert(items, { beam = b, seg = seg })
+	end
+	return { layer = spec.layer, items = items, atts = atts, spec = spec, arcCF = arcCF, segs = segs }
+end
+
+local function buildMesh(anchor: BasePart, spec, pack: Instance?)
+	local template = pack and pack:FindFirstChild("Meshes") and pack.Meshes:FindFirstChild(spec.name)
+	if not template or not template:IsA("MeshPart") then
+		return nil -- pas importé : les Beams suffisent
+	end
+	local m = template:Clone()
+	m.Anchored, m.CanCollide, m.CanQuery, m.CanTouch, m.CastShadow = true, false, false, false, false
+	m.TextureID = asset(spec.texture)
+	m.Transparency = 1
+	m.Parent = anchor
+	return { layer = spec.layer, part = m, spec = spec, size = m.Size }
+end
+
+local function buildEmitters(anchor: BasePart, rootSpec)
+	local out = {}
+	for name, def in Config.emitters do
+		local arcCF = cframeFrom(rootSpec.cf)
+		local list = {}
+		for _, s in def.along or { 0.5 } do
+			local pos = ArcMath.pointAt(rootSpec.params, s, def.across or 0.6)
+			local a = Instance.new("Attachment")
+			a.CFrame = arcCF * CFrame.new(v3(pos))
+			a.Parent = anchor
+			local e = Instance.new("ParticleEmitter")
+			e.Name = name
+			e.Enabled = false
+			e.Texture = asset(def.texture)
+			applyProps(e, def.props)
+			e.Parent = a
+			table.insert(list, e)
+		end
+		out[name] = { emitters = list, def = def, fired = {} }
+	end
+	return out
+end
+
+-- -------------------------------------------------------------- update ----
+local function updateBeams(arc, st)
+	local erode = st.erode
+	for _, it in arc.items do
+		local keys = ArcMath.revealKeys(it.seg.s0, it.seg.s1, st.reveal, erode, 0.05)
+		it.beam.Transparency = numberSeq(keys)
+		it.beam.Width0 = it.seg.w0 * st.scale
+		it.beam.Width1 = it.seg.w1 * st.scale
+		it.beam.Brightness = (arc.spec.brightness or 1) * st.glow
+	end
+	-- l'arc grandit (pic) : on écarte les attachments du centre
+	for i, a in arc.atts do
+		local seg = arc.segs[math.min(i, #arc.segs)]
+		local p = if i > #arc.segs then seg.p1 else seg.p0
+		a.Position = arc.arcCF * (v3(p) * st.scale)
+	end
+end
+
+local function updateMesh(m, st, t)
+	local spec = m.spec
+	-- balayage : le mesh tourne de -sweep à 0 pendant le tracé (le « tracé » d'un mesh sans UV animées)
+	local sweep = math.rad(spec.sweepDeg or 60) * (1 - st.reveal)
+	m.part.CFrame = m.base * CFrame.Angles(0, sweep, 0) * CFrame.new(v3(spec.center) * st.scale)
+	m.part.Size = m.size * st.scale
+	m.part.Transparency = 1 - (1 - st.erode) * math.min(1, st.reveal * 2) * (spec.opacity or 1)
+end
+
+local function fireEmitters(emitters, t)
+	for _, em in emitters do
+		for i, burst in em.def.bursts do -- { at = s, count = n }
+			if not em.fired[i] and t >= burst.at then
+				em.fired[i] = true
+				for _, e in em.emitters do
+					e:Emit(burst.count)
+				end
+			end
+		end
+	end
+end
+
+-- ------------------------------------------------------------- impact ----
+-- Tremblement caméra + flash coloré bref (côté client uniquement). Style battlegrounds : court et sec.
+local function impact(opts)
+	if not RunService:IsClient() or opts.shake == false then
+		return
+	end
+	local cam = Workspace.CurrentCamera
+	local imp = Config.impact
+	local cc = Instance.new("ColorCorrectionEffect")
+	cc.TintColor = Color3.new(imp.flashTint[1], imp.flashTint[2], imp.flashTint[3])
+	cc.Brightness = 0.12
+	cc.Contrast = 0.25
+	cc.Parent = game:GetService("Lighting")
+	local t0 = os.clock()
+	local conn
+	conn = RunService.RenderStepped:Connect(function()
+		local k = (os.clock() - t0) / imp.shakeTime
+		if k >= 1 then
+			conn:Disconnect()
+			cc:Destroy()
+			return
+		end
+		local a = imp.shake * (1 - k) ^ 2
+		cam.CFrame = cam.CFrame * CFrame.new(math.noise(k * 30, 1) * a, math.noise(k * 30, 2) * a, 0)
+		cc.Brightness = 0.12 * (1 - k)
+		cc.TintColor = Color3.new(1, 1, 1):Lerp(cc.TintColor, 1 - k)
+	end)
+end
+
+-- ----------------------------------------------------------------- API ----
+-- target : BasePart (ex. HumanoidRootPart) ou CFrame. opts : { speed, parent, pack, onPhase, shake = false }
+function Slash.Play(target, opts)
+	opts = opts or {}
+	local origin: CFrame = if typeof(target) == "CFrame" then target else target.CFrame
+	local rootCF = origin * cframeFrom(Config.root)
+	local anchor = makeAnchor(rootCF, opts.parent or Workspace)
+	local pack = opts.pack or script -- le dossier Meshes est un enfant de ce ModuleScript
+	local arcs, meshes = {}, {}
+	for _, spec in Config.beams do
+		table.insert(arcs, buildBeamArc(anchor, spec))
+	end
+	for _, spec in Config.meshes do
+		local m = buildMesh(anchor, spec, pack)
+		if m then
+			m.base = rootCF * cframeFrom(spec.cf)
+			table.insert(meshes, m)
+		end
+	end
+	local emitters = buildEmitters(anchor, Config.beams[1])
+	local speed = opts.speed or 1
+	local t0 = os.clock()
+	local lastPhase = nil
+	local impacted = false
+	local conn
+	local function step()
+		local t = (os.clock() - t0) * speed
+		local phase = SlashTimeline.phaseAt(Config.phases, t)
+		if phase ~= lastPhase then
+			lastPhase = phase
+			if opts.onPhase then
+				task.spawn(opts.onPhase, phase, t)
+			end
+		end
+		for _, arc in arcs do
+			updateBeams(arc, SlashTimeline.layerState(Config.layers[arc.layer], t, Config))
+		end
+		for _, m in meshes do
+			updateMesh(m, SlashTimeline.layerState(Config.layers[m.layer], t, Config), t)
+		end
+		fireEmitters(emitters, t)
+		if not impacted and t >= Config.flash.at - Config.flash.width then
+			impacted = true
+			impact(opts)
+		end
+		if t >= Config.duration then
+			conn:Disconnect()
+			for _, arc in arcs do
+				for _, it in arc.items do
+					it.beam.Enabled = false
+				end
+			end
+			task.delay(Config.particleTail or 1.5, function()
+				anchor:Destroy()
+			end)
+		end
+	end
+	conn = RunService.Heartbeat:Connect(step)
+	step()
+	return {
+		anchor = anchor,
+		Stop = function()
+			if conn.Connected then
+				conn:Disconnect()
+			end
+			anchor:Destroy()
+		end,
+	}
+end
+
+return Slash
+]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX00003"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- GÉNÉRÉ par `python3 vfx/build.py` (SlashForge) : ne pas éditer à la main.
+-- Pour brancher tes assets : remplis vfx/assets.json (ids rbxassetid://...) puis relance build.py.
+return {
+	name = "V11_SlashEvolution",
+	duration = 0.95,
+	particleTail = 1.2,
+	phases = {
+		{
+			name = "Anticipation",
+			start = 0,
+			stop = 0.1,
+		},
+		{
+			name = "Départ",
+			start = 0.1,
+			stop = 0.18,
+		},
+		{
+			name = "Expansion",
+			start = 0.18,
+			stop = 0.32,
+		},
+		{
+			name = "Pic / Impact",
+			start = 0.32,
+			stop = 0.55,
+		},
+		{
+			name = "Dissipation",
+			start = 0.55,
+			stop = 0.95,
+		},
+	},
+	flash = {
+		at = 0.34,
+		width = 0.06,
+	},
+	hitstop = {
+		start = 0.32,
+		stop = 0.4,
+	},
+	impact = {
+		shake = 0.35,
+		shakeTime = 0.18,
+		flashTint = { 1, 0.55, 0.35 },
+	},
+	layers = {
+		L1_Main = {
+			draw = { 0.1, 0.22 },
+			erode = { 0.5, 0.85 },
+			glow = 1,
+			scale = { 0.9, 1.04 },
+		},
+		L2_Fire = {
+			draw = { 0.11, 0.25 },
+			erode = { 0.48, 0.8 },
+			glow = 1,
+			scale = { 0.9, 1.08 },
+		},
+		L3_Fiber = {
+			draw = { 0.13, 0.28 },
+			erode = { 0.52, 0.9 },
+			glow = 0.9,
+			scale = { 0.88, 1.12 },
+		},
+		L4_Dark = {
+			draw = { 0.1, 0.23 },
+			erode = { 0.45, 0.78 },
+			glow = 1,
+			scale = { 0.9, 1.06 },
+		},
+		L5_Smoke = {
+			draw = { 0.02, 0.3 },
+			erode = { 0.45, 0.95 },
+			glow = 0.6,
+			scale = { 0.75, 1.35 },
+		},
+		L6_Embers = {
+			draw = { 0.26, 0.45 },
+			erode = { 0.7, 0.95 },
+			glow = 1,
+			scale = { 0.6, 1.4 },
+		},
+	},
+	root = {
+		pos = { 0, 0.4, 0 },
+		rot = { 0.866025, 0.495134, -0.069587, -0.5, 0.857597, -0.120527, 0, 0.139173, 0.990268 },
+	},
+	beams = {
+		{
+			name = "Main_Core",
+			layer = "L1_Main",
+			texture = "TX_Slash_Strip",
+			mode = "INK",
+			params = {
+				radius = 5.6,
+				width = 6.88,
+				angle_start = 125,
+				angle_end = 350,
+				spiral = 0.36,
+				lift = 0.8,
+				cup = 0.18,
+				tail = 0.12,
+				head_power = 1.05,
+				u_tiles = 2,
+			},
+			cf = {
+				pos = { 0, 0, 0 },
+				rot = { 1, 0, 0, 0, 1, 0, 0, 0, 1 },
+			},
+			segments = 4,
+			zOffset = 2,
+			textureSpeed = 0.6,
+			lightEmission = 0.2,
+			brightness = 1,
+		},
+		{
+			name = "Flow_00",
+			layer = "L2_Fire",
+			texture = "TX_Flow_Strip",
+			mode = "INK",
+			params = {
+				radius = 5.40908,
+				width = 3.379613,
+				angle_start = 124.798207,
+				angle_end = 326.235202,
+				spiral = 0.3,
+				lift = 1.93858,
+				cup = 0.3,
+				tail = 0.12,
+				head_power = 1.1,
+				u_tiles = 1.83,
+			},
+			cf = {
+				pos = { 0, -0.40826, 0 },
+				rot = { 0.997503, 0.070254, 0.007188, -0.070621, 0.992323, 0.101531, 0, -0.101785, 0.994806 },
+			},
+			segments = 4,
+			zOffset = 1,
+			textureSpeed = 1.1,
+			lightEmission = 0.2,
+			brightness = 1,
+		},
+		{
+			name = "Flow_01",
+			layer = "L2_Fire",
+			texture = "TX_Flow_Strip",
+			mode = "INK",
+			params = {
+				radius = 5.481804,
+				width = 2.821796,
+				angle_start = 149.825793,
+				angle_end = 318.21581,
+				spiral = 0.3,
+				lift = 2.254692,
+				cup = 0.3,
+				tail = 0.12,
+				head_power = 1.1,
+				u_tiles = 1.53,
+			},
+			cf = {
+				pos = { 0, 0.16689, 0 },
+				rot = { 0.997324, -0.073078, 0.002129, 0.073109, 0.996901, -0.029044, 0, 0.029122, 0.999576 },
+			},
+			segments = 3,
+			zOffset = 1,
+			textureSpeed = 1.1,
+			lightEmission = 0.2,
+			brightness = 1,
+		},
+		{
+			name = "Flow_02",
+			layer = "L2_Fire",
+			texture = "TX_Flow_Strip",
+			mode = "INK",
+			params = {
+				radius = 6.758526,
+				width = 3.962482,
+				angle_start = 130.927248,
+				angle_end = 334.475111,
+				spiral = 0.3,
+				lift = 2.007117,
+				cup = 0.3,
+				tail = 0.12,
+				head_power = 1.1,
+				u_tiles = 1.85,
+			},
+			cf = {
+				pos = { 0, -0.41036, 0 },
+				rot = { 0.999818, 0.019051, -0.001031, -0.019079, 0.998356, -0.054047, 0, 0.054057, 0.998538 },
+			},
+			segments = 4,
+			zOffset = 1,
+			textureSpeed = 1.1,
+			lightEmission = 0.2,
+			brightness = 1,
+		},
+		{
+			name = "Flow_03",
+			layer = "L2_Fire",
+			texture = "TX_Flow_Strip",
+			mode = "INK",
+			params = {
+				radius = 5.62431,
+				width = 2.455821,
+				angle_start = 144.621089,
+				angle_end = 318.364945,
+				spiral = 0.3,
+				lift = 2.078236,
+				cup = 0.3,
+				tail = 0.12,
+				head_power = 1.1,
+				u_tiles = 1.58,
+			},
+			cf = {
+				pos = { 0, 0.73034, 0 },
+				rot = { 0.996113, 0.087992, -0.003949, -0.08808, 0.995112, -0.044658, 0, 0.044832, 0.998995 },
+			},
+			segments = 3,
+			zOffset = 1,
+			textureSpeed = 1.1,
+			lightEmission = 0.2,
+			brightness = 1,
+		},
+		{
+			name = "Fiber_A",
+			layer = "L3_Fiber",
+			texture = "TX_Decal_Fiber",
+			mode = "INK",
+			params = {
+				radius = 10.5,
+				width = 1,
+				angle_start = 20,
+				angle_end = 120,
+				spiral = -0.1,
+				lift = 2.9,
+				cup = 0,
+				tail = 0.25,
+				head_power = 1,
+				u_tiles = 1,
+			},
+			cf = {
+				pos = { 0, 2.6, 0 },
+				rot = { 0.990268, 0.136132, 0.028936, -0.139173, 0.968628, 0.205888, 0, -0.207912, 0.978148 },
+			},
+			segments = 2,
+			zOffset = 0.5,
+			textureSpeed = 1.6,
+			lightEmission = 0.2,
+			brightness = 1,
+		},
+		{
+			name = "Fiber_B",
+			layer = "L3_Fiber",
+			texture = "TX_Decal_Fiber",
+			mode = "INK",
+			params = {
+				radius = 9.6,
+				width = 0.8,
+				angle_start = 120,
+				angle_end = 260,
+				spiral = 0.15,
+				lift = 1.9,
+				cup = 0,
+				tail = 0.2,
+				head_power = 1,
+				u_tiles = 1.5,
+			},
+			cf = {
+				pos = { 0, 0.2, 0 },
+				rot = { 1, 0, 0, 0, 1, 0, 0, 0, 1 },
+			},
+			segments = 3,
+			zOffset = 0.5,
+			textureSpeed = 1.6,
+			lightEmission = 0.2,
+			brightness = 1,
+		},
+		{
+			name = "Fiber_C",
+			layer = "L3_Fiber",
+			texture = "TX_Decal_Fiber",
+			mode = "INK",
+			params = {
+				radius = 7.6,
+				width = 0.7,
+				angle_start = 250,
+				angle_end = 360,
+				spiral = 0.1,
+				lift = 1.1,
+				cup = 0,
+				tail = 0.2,
+				head_power = 0.8,
+				u_tiles = 1,
+			},
+			cf = {
+				pos = { 0, -0.6, 0 },
+				rot = { 0.939693, 0, 0.34202, 0, 1, 0, -0.34202, 0, 0.939693 },
+			},
+			segments = 2,
+			zOffset = 0.5,
+			textureSpeed = 1.6,
+			lightEmission = 0.2,
+			brightness = 1,
+		},
+		{
+			name = "Dark_Back",
+			layer = "L4_Dark",
+			texture = "TX_Dark_Strip",
+			mode = "ALPHA",
+			params = {
+				radius = 6.9,
+				width = 5.5,
+				angle_start = 118,
+				angle_end = 320,
+				spiral = 0.26,
+				lift = 1.3,
+				cup = 0.3,
+				tail = 0.12,
+				head_power = 1,
+				u_tiles = 2.5,
+			},
+			cf = {
+				pos = { 0, 0.55, 0 },
+				rot = { 1, 0, 0, 0, 1, 0, 0, 0, 1 },
+			},
+			segments = 4,
+			zOffset = 3,
+			textureSpeed = 0.4,
+			lightEmission = 0,
+			brightness = 1,
+		},
+		{
+			name = "Dark_Inner",
+			layer = "L4_Dark",
+			texture = "TX_Dark_Strip",
+			mode = "ALPHA",
+			params = {
+				radius = 4.2,
+				width = 4,
+				angle_start = 140,
+				angle_end = 300,
+				spiral = 0.3,
+				lift = 1,
+				cup = 0.25,
+				tail = 0.1,
+				head_power = 1.2,
+				u_tiles = 2,
+			},
+			cf = {
+				pos = { 0, 0.45, 0 },
+				rot = { 0.994522, 0, -0.104528, 0, 1, 0, 0.104528, 0, 0.994522 },
+			},
+			segments = 3,
+			zOffset = 3,
+			textureSpeed = 0.4,
+			lightEmission = 0,
+			brightness = 1,
+		},
+		{
+			name = "DarkStrand_00",
+			layer = "L4_Dark",
+			texture = "TX_Dark_Strip",
+			mode = "ALPHA",
+			params = {
+				radius = 6.470349,
+				width = 2.329367,
+				angle_start = 158.222265,
+				angle_end = 280.273776,
+				spiral = 0.3,
+				lift = 1.966107,
+				cup = 0.2,
+				tail = 0.15,
+				head_power = 1.2,
+				u_tiles = 1.11,
+			},
+			cf = {
+				pos = { 0, 1.12253, 0 },
+				rot = { 0.997686, -0.06796, 0.001915, 0.067987, 0.99729, -0.028098, 0, 0.028163, 0.999603 },
+			},
+			segments = 3,
+			zOffset = 3,
+			textureSpeed = 0.4,
+			lightEmission = 0,
+			brightness = 1,
+		},
+		{
+			name = "DarkStrand_01",
+			layer = "L4_Dark",
+			texture = "TX_Dark_Strip",
+			mode = "ALPHA",
+			params = {
+				radius = 4.886198,
+				width = 1.73784,
+				angle_start = 148.587784,
+				angle_end = 277.666864,
+				spiral = 0.3,
+				lift = 1.701603,
+				cup = 0.2,
+				tail = 0.15,
+				head_power = 1.2,
+				u_tiles = 1.17,
+			},
+			cf = {
+				pos = { 0, 0.89046, 0 },
+				rot = { 0.996983, 0.077481, -0.004689, -0.077623, 0.995162, -0.060227, 0, 0.060409, 0.998174 },
+			},
+			segments = 3,
+			zOffset = 3,
+			textureSpeed = 0.4,
+			lightEmission = 0,
+			brightness = 1,
+		},
+		{
+			name = "DarkStrand_02",
+			layer = "L4_Dark",
+			texture = "TX_Dark_Strip",
+			mode = "ALPHA",
+			params = {
+				radius = 6.085091,
+				width = 2.597826,
+				angle_start = 117.798676,
+				angle_end = 316.88263,
+				spiral = 0.3,
+				lift = 2.075317,
+				cup = 0.2,
+				tail = 0.15,
+				head_power = 1.2,
+				u_tiles = 1.81,
+			},
+			cf = {
+				pos = { 0, 0.79055, 0 },
+				rot = { 0.999947, 0.010272, -0.000369, -0.010278, 0.999304, -0.035869, 0, 0.035871, 0.999356 },
+			},
+			segments = 4,
+			zOffset = 3,
+			textureSpeed = 0.4,
+			lightEmission = 0,
+			brightness = 1,
+		},
+		{
+			name = "DarkStrand_03",
+			layer = "L4_Dark",
+			texture = "TX_Dark_Strip",
+			mode = "ALPHA",
+			params = {
+				radius = 7.856601,
+				width = 1.494014,
+				angle_start = 139.298351,
+				angle_end = 321.771927,
+				spiral = 0.3,
+				lift = 1.838773,
+				cup = 0.2,
+				tail = 0.15,
+				head_power = 1.2,
+				u_tiles = 1.66,
+			},
+			cf = {
+				pos = { 0, 0.88552, 0 },
+				rot = { 0.997056, 0.076476, 0.005591, -0.07668, 0.994402, 0.072699, 0, -0.072914, 0.997338 },
+			},
+			segments = 4,
+			zOffset = 3,
+			textureSpeed = 0.4,
+			lightEmission = 0,
+			brightness = 1,
+		},
+		{
+			name = "DarkStrand_04",
+			layer = "L4_Dark",
+			texture = "TX_Dark_Strip",
+			mode = "ALPHA",
+			params = {
+				radius = 6.317115,
+				width = 2.594857,
+				angle_start = 121.372321,
+				angle_end = 316.854298,
+				spiral = 0.3,
+				lift = 2.013378,
+				cup = 0.2,
+				tail = 0.15,
+				head_power = 1.2,
+				u_tiles = 1.78,
+			},
+			cf = {
+				pos = { 0, 1.25199, 0 },
+				rot = { 0.999751, -0.022226, -0.001875, 0.022305, 0.996213, 0.084034, 0, -0.084054, 0.996461 },
+			},
+			segments = 4,
+			zOffset = 3,
+			textureSpeed = 0.4,
+			lightEmission = 0,
+			brightness = 1,
+		},
+	},
+	meshes = {
+		{
+			name = "Mesh_Main",
+			layer = "L1_Main",
+			texture = "TX_Slash_Strip",
+			center = { -1.8748, -0.0957, 1.5567 },
+			tris = 1680,
+			cf = {
+				pos = { 0, 0, 0 },
+				rot = { 1, 0, 0, 0, 1, 0, 0, 0, 1 },
+			},
+			sweepDeg = 70,
+			opacity = 0.6,
+		},
+		{
+			name = "Mesh_Flow",
+			layer = "L2_Fire",
+			texture = "TX_Flow_Strip",
+			center = { -0.9928, 0.8043, 2.0308 },
+			tris = 3072,
+			cf = {
+				pos = { 0, 0, 0 },
+				rot = { 1, 0, 0, 0, 1, 0, 0, 0, 1 },
+			},
+			sweepDeg = 70,
+			opacity = 0.6,
+		},
+		{
+			name = "Mesh_Dark",
+			layer = "L4_Dark",
+			texture = "TX_Dark_Strip",
+			center = { -1.3711, 1.552, 0.9792 },
+			tris = 3760,
+			cf = {
+				pos = { 0, 0, 0 },
+				rot = { 1, 0, 0, 0, 1, 0, 0, 0, 1 },
+			},
+			sweepDeg = 70,
+			opacity = 0.85,
+		},
+	},
+	emitters = {
+		Embers = {
+			texture = "TX_Ember",
+			along = { 0.15, 0.35, 0.55, 0.75, 0.9 },
+			across = 0.9,
+			bursts = {
+				{
+					at = 0.26,
+					count = 3,
+				},
+				{
+					at = 0.34,
+					count = 5,
+				},
+				{
+					at = 0.5,
+					count = 2,
+				},
+			},
+			props = {
+				FlipbookLayout = "Enum.ParticleFlipbookLayout.Grid2x2",
+				FlipbookMode = "Enum.ParticleFlipbookMode.Random",
+				Lifetime = { 0.35, 0.8 },
+				Speed = { 10, 22 },
+				SpreadAngle = { 70, 70 },
+				Acceleration = { 0, 3, 0 },
+				Drag = 2.5,
+				Size = {
+					{ 0, 0.4 },
+					{ 0.15, 1.1 },
+					{ 1, 0 },
+				},
+				Transparency = {
+					{ 0, 0 },
+					{ 0.75, 0.15 },
+					{ 1, 1 },
+				},
+				Rotation = { 0, 360 },
+				RotSpeed = { -160, 160 },
+				LightEmission = 0.25,
+				LightInfluence = 0,
+				Brightness = 1,
+				ZOffset = 1.5,
+			},
+		},
+		Sparks = {
+			texture = "TX_Spark",
+			along = { 0.3, 0.6, 0.85 },
+			across = 0.5,
+			bursts = {
+				{
+					at = 0.32,
+					count = 5,
+				},
+				{
+					at = 0.4,
+					count = 2,
+				},
+			},
+			props = {
+				Lifetime = { 0.2, 0.45 },
+				Speed = { 12, 28 },
+				SpreadAngle = { 90, 90 },
+				Size = {
+					{ 0, 0.9 },
+					{ 1, 0 },
+				},
+				Transparency = {
+					{ 0, 0 },
+					{ 1, 1 },
+				},
+				LightEmission = 0.8,
+				LightInfluence = 0,
+				Brightness = 1.5,
+				ZOffset = 2,
+			},
+		},
+		FireBurst = {
+			texture = "TX_Fire_Main",
+			along = { 0.25, 0.5, 0.75 },
+			across = 0.4,
+			bursts = {
+				{
+					at = 0.2,
+					count = 1,
+				},
+				{
+					at = 0.32,
+					count = 1,
+				},
+			},
+			props = {
+				FlipbookLayout = "Enum.ParticleFlipbookLayout.Grid4x4",
+				FlipbookMode = "Enum.ParticleFlipbookMode.OneShot",
+				Lifetime = { 0.4, 0.55 },
+				Speed = { 1, 3 },
+				SpreadAngle = { 20, 20 },
+				Size = {
+					{ 0, 2.5 },
+					{ 1, 4.5 },
+				},
+				Rotation = { 0, 360 },
+				LightEmission = 0.3,
+				LightInfluence = 0,
+				Brightness = 1,
+				ZOffset = 1,
+			},
+		},
+		Smoke = {
+			texture = "TX_Smoke",
+			along = { 0.1, 0.5, 0.9 },
+			across = 0.2,
+			bursts = {
+				{
+					at = 0.02,
+					count = 1,
+				},
+				{
+					at = 0.5,
+					count = 2,
+				},
+			},
+			props = {
+				FlipbookLayout = "Enum.ParticleFlipbookLayout.Grid4x4",
+				FlipbookMode = "Enum.ParticleFlipbookMode.OneShot",
+				Lifetime = { 1, 1.5 },
+				Speed = { 0.5, 2 },
+				SpreadAngle = { 180, 180 },
+				Size = {
+					{ 0, 4 },
+					{ 1, 8 },
+				},
+				Transparency = {
+					{ 0, 0.55 },
+					{ 1, 1 },
+				},
+				Color = {
+					{ 0, 1, 0.82, 0.75 },
+					{ 1, 0.6, 0.55, 0.55 },
+				},
+				Rotation = { 0, 360 },
+				RotSpeed = { -20, 20 },
+				LightEmission = 0.15,
+				LightInfluence = 0,
+				ZOffset = -1,
+			},
+		},
+	},
+	assets = {
+		TX_Slash_Strip = "rbxassetid://0",
+		TX_Flow_Strip = "rbxassetid://0",
+		TX_Dark_Strip = "rbxassetid://0",
+		TX_Decal_Fiber = "rbxassetid://0",
+		TX_Fire_Main = "rbxassetid://0",
+		TX_Smoke = "rbxassetid://0",
+		TX_Ember = "rbxassetid://0",
+		TX_Spark = "rbxassetid://0",
+		Mesh_Main = "rbxassetid://0",
+		Mesh_Flow = "rbxassetid://0",
+		Mesh_Dark = "rbxassetid://0",
+	},
+}
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00004"><Properties><string name="Name">SlashTimeline</string><ProtectedString name="Source"><![CDATA[--!strict
+-- V11 Slash Evolution : timeline en 5 phases (Luau pur, aucun service Roblox -> testable hors Studio).
+-- MIROIR EXACT de vfx/slashforge/timeline.py (Blender) : ce que montrent les rendus = ce qui joue en jeu.
+-- Les données (phases, couches) viennent de Config.luau, généré par `python3 vfx/build.py`.
+
+local SlashTimeline = {}
+
+export type LayerDef = { draw: { number }, erode: { number }, glow: number, scale: { number } }
+export type LayerState = { reveal: number, erode: number, glow: number, scale: number }
+export type Timing = { flash: { at: number, width: number }, hitstop: { start: number, stop: number } }
+
+local DEFAULT_TIMING: Timing = { flash = { at = 0.34, width = 0.06 }, hitstop = { start = 0.32, stop = 0.40 } }
+
+local function clamp01(x: number): number
+	return math.clamp(x, 0, 1)
+end
+
+local function norm(t: number, a: number, b: number): number
+	if b <= a then
+		return if t >= b then 1 else 0
+	end
+	return clamp01((t - a) / (b - a))
+end
+
+function SlashTimeline.easeOutExpo(x: number): number
+	return if x >= 1 then 1 else 1 - 2 ^ (-10 * x)
+end
+
+function SlashTimeline.easeOutCubic(x: number): number
+	return 1 - (1 - x) ^ 3
+end
+
+function SlashTimeline.easeInQuad(x: number): number
+	return x * x
+end
+
+-- Nom de la phase en cours (Anticipation, Départ, Expansion, Pic / Impact, Dissipation).
+function SlashTimeline.phaseAt(phases: { { name: string, start: number, stop: number } }, t: number): string
+	for _, p in phases do
+		if t >= p.start and t < p.stop then
+			return p.name
+		end
+	end
+	return phases[#phases].name
+end
+
+-- État d'une couche à l'instant t (secondes depuis le début du coup).
+-- timing (optionnel) = Config : { flash = {at, width}, hitstop = {start, stop} }.
+function SlashTimeline.layerState(L: LayerDef, t: number, timing: Timing?): LayerState
+	local tm = timing or DEFAULT_TIMING
+	local reveal = SlashTimeline.easeOutExpo(norm(t, L.draw[1], L.draw[2]))
+	local erode = SlashTimeline.easeInQuad(norm(t, L.erode[1], L.erode[2]))
+	local s0, s1 = L.scale[1], L.scale[2]
+	-- hitstop : l'échelle se fige pendant l'impact (sensation de « poids » des jeux battlegrounds)
+	local hs = tm.hitstop
+	local ts = if t < hs.start then t elseif t < hs.stop then hs.start else t - (hs.stop - hs.start)
+	local scale = s0 + (s1 - s0) * SlashTimeline.easeOutCubic(norm(ts, L.draw[1], L.erode[2]))
+	local flash = math.exp(-((t - tm.flash.at) / tm.flash.width) ^ 2) * 0.35
+	local glow = L.glow * (math.min(1, reveal * 1.5) + flash) * (1 - erode * 0.7)
+	return { reveal = reveal, erode = erode, glow = glow, scale = scale }
+end
+
+return SlashTimeline
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00005"><Properties><string name="Name">ArcMath</string><ProtectedString name="Source"><![CDATA[--!strict
+-- V11 Slash Evolution : géométrie des arcs pour Beams Roblox (Luau pur, testable hors Studio).
+--
+-- Un Beam = courbe de Bézier cubique entre 2 Attachments :
+--   P1 = P0 + CurveSize0 * Attachment0.Axis ; P2 = P3 - CurveSize1 * Attachment1.Axis.
+-- Un arc de cercle de Δ radians est approché par une Bézier si CurveSize = 4/3 * tan(Δ/4) * r.
+-- On découpe donc l'arc (souvent > 180°) en N tronçons de Beams chaînés.
+-- Les tailles suivent EXACTEMENT le profil de vfx/slashforge/geometry.py (faux : attaque, ventre, pointe fine).
+
+local ArcMath = {}
+
+export type ArcParams = {
+	radius: number, width: number, angle_start: number, angle_end: number,
+	spiral: number, lift: number, cup: number, tail: number, head_power: number,
+}
+export type Point = { x: number, y: number, z: number }
+export type Segment = {
+	p0: Point, p1: Point,           -- positions (repère local de la VFX, Y vers le haut)
+	t0: Point, t1: Point,           -- tangentes unitaires (direction du coup)
+	curve0: number, curve1: number, -- CurveSize0 / CurveSize1
+	w0: number, w1: number,         -- Width0 / Width1
+	s0: number, s1: number,         -- fraction de l'arc couverte (0..1)
+}
+
+local function smoothstep(e0: number, e1: number, x: number): number
+	local t = math.clamp((x - e0) / (e1 - e0), 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+function ArcMath.widthAt(p: ArcParams, s: number): number
+	return p.width * smoothstep(0, math.max(p.tail, 1e-4), s) * (1 - s) ^ p.head_power
+end
+
+-- Point au milieu de la largeur du ruban (là où passe le Beam), repère Roblox (Y haut).
+-- Blender (x, y, z) -> Roblox (x, z, -y) : même conversion que l'export OBJ (forward -Z, up Y).
+function ArcMath.pointAt(p: ArcParams, s: number, across: number?): Point
+	local a = math.rad(p.angle_start + (p.angle_end - p.angle_start) * s)
+	local w = ArcMath.widthAt(p, s)
+	local tt = across or 0.5
+	local r = p.radius * (1 + p.spiral * s) + w * tt
+	local z = p.lift * s - p.cup * w * tt * tt
+	local bx, by = r * math.cos(a), r * math.sin(a)
+	return { x = bx, y = z, z = -by }
+end
+
+local function sub(a: Point, b: Point): Point
+	return { x = a.x - b.x, y = a.y - b.y, z = a.z - b.z }
+end
+local function len(a: Point): number
+	return math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z)
+end
+local function unit(a: Point): Point
+	local l = len(a)
+	if l < 1e-9 then
+		return { x = 1, y = 0, z = 0 }
+	end
+	return { x = a.x / l, y = a.y / l, z = a.z / l }
+end
+
+function ArcMath.tangentAt(p: ArcParams, s: number): Point
+	local h = 1e-3
+	local a = ArcMath.pointAt(p, math.clamp(s - h, 0, 1))
+	local b = ArcMath.pointAt(p, math.clamp(s + h, 0, 1))
+	return unit(sub(b, a))
+end
+
+-- Découpe l'arc en `n` Beams. Chaque tronçon couvre au plus ~90° pour rester fidèle au cercle.
+function ArcMath.segments(p: ArcParams, n: number): { Segment }
+	local out = {}
+	local totalAngle = math.rad(math.abs(p.angle_end - p.angle_start))
+	for i = 0, n - 1 do
+		local s0, s1 = i / n, (i + 1) / n
+		local p0, p1 = ArcMath.pointAt(p, s0), ArcMath.pointAt(p, s1)
+		local delta = totalAngle / n
+		local rMid = p.radius * (1 + p.spiral * (s0 + s1) / 2) + ArcMath.widthAt(p, (s0 + s1) / 2) * 0.5
+		local k = 4 / 3 * math.tan(delta / 4) * rMid
+		table.insert(out, {
+			p0 = p0, p1 = p1,
+			t0 = ArcMath.tangentAt(p, s0), t1 = ArcMath.tangentAt(p, s1),
+			curve0 = k, curve1 = k, -- P2 = P3 - CurveSize1 * Axis1 : positif car Axis1 = tangente (sens du coup)
+			w0 = ArcMath.widthAt(p, s0), w1 = ArcMath.widthAt(p, s1),
+			s0 = s0, s1 = s1,
+		})
+	end
+	return out
+end
+
+-- Séquence de transparence d'un tronçon [s0, s1] pour un tracé `reveal` (0..1) et une érosion (0..1).
+-- Renvoie des paires {temps, valeur} triées, 0 et 1 inclus (prêt pour NumberSequence, ≤ 6 points).
+function ArcMath.revealKeys(s0: number, s1: number, reveal: number, erode: number, soft: number?): { { number } }
+	local base = math.clamp(erode, 0, 1)
+	local head = math.clamp((reveal - s0) / (s1 - s0), 0, 1) -- tête du slash dans le tronçon (0..1)
+	local sw = math.clamp((soft or 0.06) / (s1 - s0), 0.001, 0.5)
+	if head <= 0 then
+		return { { 0, 1 }, { 1, 1 } }
+	end
+	if head >= 1 then
+		return { { 0, base }, { 1, base } }
+	end
+	-- temps strictement croissants (sinon NumberSequence.new lève une erreur), même pour une tête minuscule
+	local hk = math.clamp(head, 0.002, 0.999)
+	local a = math.clamp(hk - sw, 0.001, hk - 0.0005)
+	return { { 0, base }, { a, base }, { hk, 1 }, { 1, 1 } }
+end
+
+return ArcMath
+]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX00002"><Properties><string name="Name">Meshes</string></Properties><Item class="StringValue" referent="RBX00001"><Properties><string name="Name">LISEZMOI</string><string name="Value">Glisse ici les MeshParts importés (Mesh_Main, Mesh_Flow, Mesh_Dark) depuis vfx/out/meshes/*.obj. Optionnel : sans eux, la VFX joue avec les Beams et particules.</string></Properties></Item></Item></Item></roblox>
